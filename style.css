@@ -647,7 +647,8 @@ dialog::-webkit-scrollbar-thumb {
   color:#fff;
 }
 .people-management-list { margin-top:16px; }
-.people-table .customer-row { grid-template-columns:1.3fr .8fr .7fr 1.2fr 1fr 1.2fr; }
+.people-table .customer-row { grid-template-columns:1.3fr .8fr .7fr 1.2fr 1fr 2fr; }
+.chef-pay-editor{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;width:100%;margin-bottom:6px}.chef-pay-editor label{display:grid;gap:3px;color:var(--muted);font-size:.68rem;font-weight:800}.chef-pay-editor input{width:78px;min-width:0;border:1px solid rgba(255,215,121,.24);border-radius:9px;background:rgba(0,0,0,.28);color:var(--text);padding:6px 7px;font-size:.76rem}.chef-pay-editor button{align-self:flex-end}
 .status-ok { color:#74e09a; }
 .status-warn { color:#ffd36d; }
 @media (max-width:900px){
@@ -3081,75 +3082,128 @@ body.light-theme .member-wallet-v96 span{color:#5d3508!important;}
 }
 
 /* V106 — smart one-page print fit
-   Keeps the V104/V105 invoice preview, but the real print output follows Letter paper.
-   Short invoices are expanded to use the page; long invoices are compressed to stay on one page when possible. */
+   Prints the existing customer invoice and chef settlement on one real Letter page.
+   The page geometry is fixed here so short chef settlements no longer occupy only
+   the upper half of the sheet. No website-screen styles are changed. */
 @media print {
-  @page { size: Letter portrait; margin: 6mm; }
+  @page { size: Letter portrait; margin: 0; }
+
+  html,
+  body.printing-invoice {
+    width: 8.5in !important;
+    height: 11in !important;
+    min-width: 8.5in !important;
+    min-height: 11in !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #fff !important;
+  }
+
+  body.printing-invoice #printModal,
+  body.printing-invoice #printModal .print-card,
+  body.printing-invoice #printModal .modal-card.print-card {
+    width: 8.5in !important;
+    height: 11in !important;
+    min-width: 8.5in !important;
+    min-height: 11in !important;
+    max-width: 8.5in !important;
+    max-height: 11in !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
 
   body.printing-invoice #printArea.phx-one-page-fit,
   body.printing-invoice #printArea.phx-one-page-fit.invoice-paper {
-    width: 100% !important;
-    max-width: none !important;
-    box-sizing: border-box !important;
-    padding: 0 !important;
+    display: block !important;
+    position: relative !important;
+    width: 8.5in !important;
+    height: 11in !important;
+    min-width: 8.5in !important;
+    min-height: 11in !important;
+    max-width: 8.5in !important;
+    max-height: 11in !important;
     margin: 0 !important;
+    padding: .20in .22in !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    background: #fff !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit *,
+  body.printing-invoice #printArea.phx-one-page-fit *::before,
+  body.printing-invoice #printArea.phx-one-page-fit *::after {
+    box-sizing: border-box !important;
   }
 
   body.printing-invoice #printArea.phx-one-page-fit .guest-invoice,
   body.printing-invoice #printArea.phx-one-page-fit .chef-settlement-sheet {
     width: 100% !important;
-    box-sizing: border-box !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    padding: .04in .05in !important;
+    overflow: hidden !important;
     color: #111 !important;
+    background: #fff !important;
+    page-break-before: avoid !important;
+    page-break-after: avoid !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid-page !important;
     print-color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .guest-invoice,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .guest-invoice {
-    min-height: 265mm !important;
+  /* Customer invoice: keep the existing content, but distribute it from top to footer. */
+  body.printing-invoice #printArea.phx-one-page-fit .guest-invoice {
     display: flex !important;
     flex-direction: column !important;
     justify-content: space-between !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .guest-invoice {
-    font-size: 10.2pt !important;
-    line-height: 1.18 !important;
+  /* Chef settlement: use the entire printable height and stretch the money rows evenly. */
+  body.printing-invoice #printArea.phx-one-page-fit .chef-settlement-sheet {
+    display: grid !important;
+    grid-template-rows: auto auto auto minmax(0,1.15fr) minmax(0,2.35fr) auto auto !important;
+    align-content: stretch !important;
+    gap: 6px !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .guest-invoice {
-    font-size: 9.4pt !important;
-    line-height: 1.11 !important;
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .guest-invoice,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .chef-settlement-sheet {
+    font-size: 9.7pt !important;
+    line-height: 1.13 !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .guest-invoice {
-    min-height: auto !important;
-    display: block !important;
-    font-size: 8.2pt !important;
-    line-height: 1.02 !important;
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .guest-invoice,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .chef-settlement-sheet {
+    font-size: 8.8pt !important;
+    line-height: 1.07 !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-logo-v103 {
-    width: 58px !important;
-    height: 58px !important;
-    margin: 0 auto 3px !important;
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .guest-invoice,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .chef-settlement-sheet {
+    font-size: 7.7pt !important;
+    line-height: 1.01 !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .invoice-logo-v103,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-logo-v103 {
-    width: 46px !important;
-    height: 46px !important;
-    margin: 0 auto 2px !important;
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .guest-invoice,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .chef-settlement-sheet {
+    font-size: 6.7pt !important;
+    line-height: .96 !important;
   }
-
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-brand strong { font-size: 11pt !important; }
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-brand span { font-size: 8pt !important; }
 
   body.printing-invoice #printArea.phx-one-page-fit .invoice-main-grid {
     grid-template-columns: 1.05fr 1.15fr !important;
-    gap: 18px !important;
+    gap: 14px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit .invoice-row {
+    grid-template-columns: 1fr 76px 86px !important;
+    gap: 4px !important;
   }
 
   body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-labels div,
@@ -3176,49 +3230,107 @@ body.light-theme .member-wallet-v96 span{color:#5d3508!important;}
     margin: 0 0 2px !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit .invoice-row {
-    grid-template-columns: 1fr 78px 84px !important;
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .invoice-labels div,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .invoice-notes,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .invoice-protein-detail,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .invoice-remark {
+    grid-template-columns: 70px 1fr !important;
+    margin: 0 0 1px !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-rule-box,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-security-seal-v103,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .tip-suggestions,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-footer-red {
-    margin-top: 8px !important;
-    margin-bottom: 8px !important;
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-grid,
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-money,
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-checks {
+    min-height: 0 !important;
+    margin: 0 !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .invoice-rule-box,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .invoice-security-seal-v103,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .tip-suggestions,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .invoice-footer-red {
-    margin-top: 5px !important;
-    margin-bottom: 5px !important;
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-grid {
+    gap: 6px !important;
+    grid-auto-rows: 1fr !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-rule-box,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-security-seal-v103,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .tip-suggestions,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-footer-red {
-    margin-top: 3px !important;
-    margin-bottom: 3px !important;
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-money {
+    gap: 5px !important;
+    grid-auto-rows: 1fr !important;
+    align-content: stretch !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-rule-box span,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-security-seal-v103 span {
-    font-size: 7.5pt !important;
-    line-height: 1.16 !important;
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-grid div,
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-money div {
+    min-height: 0 !important;
+    padding: 5px 8px !important;
+    align-content: center !important;
   }
 
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-rule-box span,
-  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-security-seal-v103 span {
-    font-size: 6.2pt !important;
-    line-height: 1 !important;
+  body.printing-invoice #printArea.phx-one-page-fit .settlement-checks {
+    padding: 8px 10px !important;
+    gap: 5px 12px !important;
+    align-content: center !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .settlement-grid,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .settlement-money {
+    gap: 3px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .settlement-grid div,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .settlement-money div {
+    padding: 3px 6px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .settlement-grid,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .settlement-money {
+    gap: 2px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .settlement-grid div,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .settlement-money div {
+    padding: 2px 5px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .settlement-checks {
+    padding: 5px 7px !important;
+    gap: 2px 8px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit .invoice-rule-box,
+  body.printing-invoice #printArea.phx-one-page-fit .invoice-security-seal-v103,
+  body.printing-invoice #printArea.phx-one-page-fit .tip-suggestions,
+  body.printing-invoice #printArea.phx-one-page-fit .tip-suggestions-final,
+  body.printing-invoice #printArea.phx-one-page-fit .invoice-footer-red {
+    margin-top: 4px !important;
+    margin-bottom: 4px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .invoice-logo-v103 {
+    width: 54px !important;
+    height: 54px !important;
+    margin: 0 auto 2px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .invoice-logo-v103,
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .invoice-logo-v103 {
+    width: 44px !important;
+    height: 44px !important;
+    margin: 0 auto 1px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .invoice-logo-v103 {
+    width: 36px !important;
+    height: 36px !important;
+    margin: 0 auto 1px !important;
+  }
+
+  body.printing-invoice #printArea.phx-one-page-fit .invoice-footer-red {
+    align-self: stretch !important;
+    margin-bottom: 0 !important;
   }
 
   body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="fill"] .guest-invoice-v103::before { font-size: 34px !important; }
   body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="normal"] .guest-invoice-v103::before { font-size: 28px !important; }
   body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="tight"] .guest-invoice-v103::before { font-size: 22px !important; }
+  body.printing-invoice #printArea.phx-one-page-fit[data-print-fit="ultra"] .guest-invoice-v103::before { font-size: 18px !important; }
 }
 
 /* Phoenix Hibachi V107 — payment / price adjustment tools */

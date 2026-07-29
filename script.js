@@ -377,6 +377,7 @@ let supabaseSession = null;
 let supabaseProfile = null;
 let remoteOrdersCache = null;
 let remoteChefApplicationsCache = null;
+let remoteProfilesCache = null;
 const PORTAL_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours
 const PORTAL_SESSION_META_KEY = 'phoenixPortalSessionMetaV1';
 const PORTAL_TAB_KEY = 'phoenixPortalPreferredTabV1';
@@ -457,6 +458,14 @@ async function supabaseDirectPasswordLogin(email, password) {
 }
 async function supabaseDirectSelect(path, token) {
   return supabaseRestRequest(path, { method: 'GET', token });
+}
+async function supabaseDirectUpdate(table, query, payload, token) {
+  return supabaseRestRequest(`/rest/v1/${table}?${query}`, {
+    method: 'PATCH',
+    token,
+    body: payload,
+    prefer: 'return=representation'
+  });
 }
 async function supabaseDirectProfile(userId, token) {
   const rows = await supabaseDirectSelect(`/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, token);
@@ -955,6 +964,10 @@ async function loadDashboardDataFromSupabase() {
     if (!appsError) {
       remoteChefApplicationsCache = (apps || []).map(row => ({
         id: row.id,
+        userId: row.user_id || '',
+        status: row.status || 'new',
+        accountStatus: row.account_status || 'pending',
+        accountEmail: row.account_email || row.email || '',
         createdAt: row.created_at,
         createdAtLabel: new Date(row.created_at).toLocaleString(),
         name: row.applicant_name || '',
@@ -987,6 +1000,10 @@ async function loadDashboardDataFromSupabase() {
         const apps = await supabaseDirectSelect('/rest/v1/chef_applications?select=*&order=created_at.desc', token);
         remoteChefApplicationsCache = (apps || []).map(row => ({
           id: row.id,
+          userId: row.user_id || '',
+          status: row.status || 'new',
+          accountStatus: row.account_status || 'pending',
+          accountEmail: row.account_email || row.email || '',
           createdAt: row.created_at,
           createdAtLabel: new Date(row.created_at).toLocaleString(),
           name: row.applicant_name || '',
@@ -1049,6 +1066,180 @@ async function saveChefApplicationToSupabase(app, files) {
     return {ok:false, error:error.message, files:uploadedFiles};
   }
   return {ok:true, files:uploadedFiles};
+}
+
+async function getChefApplicationApprovalTarget(appId) {
+  const cleanId = String(appId || '').trim();
+  if (!cleanId) throw new Error('Chef application ID is missing.');
+  const client = initSupabaseClient();
+  const token = supabaseActiveAccessToken();
+  let application = null;
+
+  if (client && supabaseSession && !supabaseSession.directRest) {
+    const { data, error } = await client
+      .from('chef_applications')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+    if (error) throw new Error(`Could not read chef application: ${error.message}`);
+    application = data || null;
+  } else if (token) {
+    const rows = await supabaseDirectSelect(
+      `/rest/v1/chef_applications?id=eq.${encodeURIComponent(cleanId)}&select=*`,
+      token
+    );
+    application = Array.isArray(rows) ? rows[0] : null;
+  }
+
+  if (!application) throw new Error('Chef application was not found in Supabase. Refresh the dashboard and try again.');
+
+  let profile = null;
+  if (application.user_id) {
+    if (client && supabaseSession && !supabaseSession.directRest) {
+      const { data, error } = await client
+        .from('profiles')
+        .select('*')
+        .eq('id', application.user_id)
+        .maybeSingle();
+      if (error) throw new Error(`Could not read chef profile: ${error.message}`);
+      profile = data || null;
+    } else if (token) {
+      const rows = await supabaseDirectSelect(
+        `/rest/v1/profiles?id=eq.${encodeURIComponent(application.user_id)}&select=*`,
+        token
+      );
+      profile = Array.isArray(rows) ? rows[0] : null;
+    }
+  }
+
+  if (!profile) {
+    const applicationEmail = String(application.account_email || application.email || '').trim().toLowerCase();
+    if (!applicationEmail) throw new Error('This application has no linked user ID or account email. Create or link the chef login first.');
+    let candidates = [];
+    if (client && supabaseSession && !supabaseSession.directRest) {
+      const { data, error } = await client
+        .from('profiles')
+        .select('*')
+        .ilike('email', applicationEmail)
+        .limit(10);
+      if (error) throw new Error(`Could not locate chef profile by email: ${error.message}`);
+      candidates = Array.isArray(data) ? data : [];
+    } else if (token) {
+      const rows = await supabaseDirectSelect(
+        `/rest/v1/profiles?email=ilike.${encodeURIComponent(applicationEmail)}&select=*&limit=10`,
+        token
+      );
+      candidates = Array.isArray(rows) ? rows : [];
+    }
+    candidates = candidates.filter(row => String(row?.email || '').trim().toLowerCase() === applicationEmail);
+    if (candidates.length > 1) throw new Error('More than one profile uses this email. Resolve the duplicate profiles before approval.');
+    profile = candidates[0] || null;
+  }
+
+  if (!profile?.id) throw new Error('No matching Supabase profile was found for this chef application.');
+
+  const applicationEmail = String(application.account_email || application.email || '').trim().toLowerCase();
+  const profileEmail = String(profile.email || '').trim().toLowerCase();
+  if (applicationEmail && profileEmail && applicationEmail !== profileEmail) {
+    throw new Error('The application email does not match the linked login profile. Approval was stopped to prevent activating the wrong account.');
+  }
+
+  const currentRole = String(profile.role || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (['admin','owner','manager','customer service','staff'].includes(currentRole)) {
+    throw new Error(`This application is linked to a privileged ${profile.role} profile. It will not be changed into a chef account automatically.`);
+  }
+
+  return { application, profile, client, token };
+}
+
+async function updateChefApprovalRow({ client, token, table, id, payload, label }) {
+  let row = null;
+  if (client && supabaseSession && !supabaseSession.directRest) {
+    const { data, error } = await client
+      .from(table)
+      .update(payload)
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+    if (error) throw new Error(`${label} was not updated: ${error.message}`);
+    row = data || null;
+  } else if (token) {
+    const rows = await supabaseDirectUpdate(
+      table,
+      `id=eq.${encodeURIComponent(id)}`,
+      payload,
+      token
+    );
+    row = Array.isArray(rows) ? rows[0] : null;
+  } else {
+    throw new Error('Admin Supabase session is not available. Sign in again and retry.');
+  }
+  if (!row?.id) throw new Error(`${label} was not updated. Supabase returned no matching row; check the Admin policy and record ID.`);
+  return row;
+}
+
+async function setChefApplicationApprovalStatus(appId, action) {
+  const desired = action === 'pause'
+    ? { applicationStatus:'paused', accountStatus:'paused', profileRole:'chef' }
+    : { applicationStatus:'approved', accountStatus:'active', profileRole:'chef' };
+  const { application, profile, client, token } = await getChefApplicationApprovalTarget(appId);
+  const previousProfile = { role: profile.role || 'chef', account_status: profile.account_status || 'pending' };
+  const previousApplication = {
+    user_id: application.user_id || null,
+    status: application.status || 'new',
+    account_status: application.account_status || 'pending'
+  };
+  let profileChanged = false;
+  let applicationChanged = false;
+
+  try {
+    const updatedProfile = await updateChefApprovalRow({
+      client, token, table:'profiles', id:profile.id,
+      payload:{ role:desired.profileRole, account_status:desired.accountStatus },
+      label:'Chef profile'
+    });
+    profileChanged = true;
+    if (String(updatedProfile.role || '').toLowerCase() !== desired.profileRole || String(updatedProfile.account_status || '').toLowerCase() !== desired.accountStatus) {
+      throw new Error('Supabase did not apply the requested chef profile role/status. Approval was stopped.');
+    }
+
+    const updatedApplication = await updateChefApprovalRow({
+      client, token, table:'chef_applications', id:application.id,
+      payload:{ user_id:profile.id, status:desired.applicationStatus, account_status:desired.accountStatus },
+      label:'Chef application'
+    });
+    applicationChanged = true;
+    if (String(updatedApplication.user_id || '') !== String(profile.id)
+        || String(updatedApplication.status || '').toLowerCase() !== desired.applicationStatus
+        || String(updatedApplication.account_status || '').toLowerCase() !== desired.accountStatus) {
+      throw new Error('Supabase did not apply the requested chef application status. Approval was stopped.');
+    }
+  } catch (error) {
+    if (applicationChanged) {
+      try {
+        await updateChefApprovalRow({
+          client, token, table:'chef_applications', id:application.id,
+          payload:previousApplication, label:'Chef application rollback'
+        });
+      } catch (rollbackError) { console.error('Chef application rollback failed:', rollbackError); }
+    }
+    if (profileChanged) {
+      try {
+        await updateChefApprovalRow({
+          client, token, table:'profiles', id:profile.id,
+          payload:previousProfile, label:'Chef profile rollback'
+        });
+      } catch (rollbackError) { console.error('Chef profile rollback failed:', rollbackError); }
+    }
+    throw error;
+  }
+
+  return {
+    applicationId: String(application.id),
+    userId: String(profile.id),
+    applicationStatus: desired.applicationStatus,
+    accountStatus: desired.accountStatus
+  };
 }
 
 
@@ -2504,6 +2695,183 @@ const CHEFS = [
   { id:'mike', name:'Chef Mike', phone:'+1 000-000-0104', base:'Connecticut / Westchester', lat:41.0262, lon:-73.6282, maxParties:3 }
 ];
 
+
+// Chef compensation stays inside the existing profile/order records.
+// Current rates are stored as labelled lines in profiles.notes; the assigned
+// order receives a rate snapshot in bookings.admin_notes. No new table or
+// Edge Function is required.
+const CHEF_PAY_LABELS = Object.freeze({
+  profileAdult: 'Chef adult head rate',
+  profileChild: 'Chef child head rate',
+  snapshotAdult: 'Chef adult rate snapshot',
+  snapshotChild: 'Chef child rate snapshot',
+  snapshotAt: 'Chef rate snapshot at',
+  assignedChefId: 'Assigned chef ID',
+  assignedChefName: 'Assigned chef'
+});
+const CHEF_MINIMUM_GUEST_HEADS = 10;
+
+function chefRateNumber(value, fallback = 0) {
+  const number = Number(String(value ?? '').replace(/[$,]/g, '').trim());
+  return Number.isFinite(number) && number > 0 ? Math.round(number * 100) / 100 : fallback;
+}
+function readChefPayLine(notes = '', label = '') {
+  const safe = String(label || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = String(notes || '').match(new RegExp(`(?:^|\\n)${safe}:\\s*([^\\n]+)`, 'i'));
+  return match ? match[1].trim() : '';
+}
+function removeChefPayLine(notes = '', label = '') {
+  const safe = String(label || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return String(notes || '')
+    .replace(new RegExp(`(?:^|\\n)${safe}:\\s*[^\\n]*`, 'ig'), '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+function upsertChefPayLine(notes = '', label = '', value = '') {
+  let output = removeChefPayLine(notes, label);
+  const cleanValue = String(value ?? '').trim();
+  if (cleanValue) output = `${output ? `${output}\n` : ''}${label}: ${cleanValue}`;
+  return output.trim();
+}
+function profileChefRates(profile = {}) {
+  const notes = String(profile.notes || '');
+  const adultRate = chefRateNumber(
+    profile.adultHeadRate ?? profile.chefAdultHeadRate ?? readChefPayLine(notes, CHEF_PAY_LABELS.profileAdult),
+    chefRateNumber(MONEY_RULES.chefAdultRate, 15)
+  );
+  const childRate = chefRateNumber(
+    profile.childHeadRate ?? profile.chefChildHeadRate ?? readChefPayLine(notes, CHEF_PAY_LABELS.profileChild),
+    Math.round(adultRate * 50) / 100
+  );
+  return { adultRate, childRate };
+}
+function chefRosterEntryByOrder(order = {}) {
+  const notes = String(order.specialNotes || order.admin_notes || '');
+  const id = String(order.assignedChefId || order.assigned_chef_id || readChefPayLine(notes, CHEF_PAY_LABELS.assignedChefId) || '').trim();
+  const name = String(order.assignedChef || order.assigned_chef_name || readChefPayLine(notes, CHEF_PAY_LABELS.assignedChefName) || '').trim().toLowerCase();
+  return (Array.isArray(CHEFS) ? CHEFS : []).find(chef =>
+    (id && (String(chef.id) === id || String(chef.profileId || '') === id)) ||
+    (name && String(chef.name || '').trim().toLowerCase() === name)
+  ) || null;
+}
+function orderEventIsPastOrCompleted(order = {}) {
+  const status = String(order.status || '').toLowerCase();
+  if (/complete|completed/.test(status)) return true;
+  const raw = order.eventDate || order.event_date || '';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return false;
+  date.setHours(23, 59, 59, 999);
+  return date.getTime() < Date.now();
+}
+function chefRatesForOrder(order = {}) {
+  const notes = String(order.specialNotes || order.admin_notes || '');
+  const snapshotAdult = chefRateNumber(order.chefAdultRateSnapshot ?? order.chef_adult_rate_snapshot ?? readChefPayLine(notes, CHEF_PAY_LABELS.snapshotAdult), 0);
+  const snapshotChild = chefRateNumber(order.chefChildRateSnapshot ?? order.chef_child_rate_snapshot ?? readChefPayLine(notes, CHEF_PAY_LABELS.snapshotChild), 0);
+  if (snapshotAdult > 0) {
+    return {
+      adultRate: snapshotAdult,
+      childRate: snapshotChild > 0 ? snapshotChild : Math.round(snapshotAdult * 50) / 100,
+      minimumHeads: CHEF_MINIMUM_GUEST_HEADS,
+      source: 'order snapshot'
+    };
+  }
+
+  // Existing completed/past records were historically calculated at $15/$7.50.
+  // Do not let a future profile-rate edit rewrite those old settlements.
+  if (orderEventIsPastOrCompleted(order)) {
+    const legacyAdult = chefRateNumber(MONEY_RULES.chefAdultRate, 15);
+    return {
+      adultRate: legacyAdult,
+      childRate: chefRateNumber(MONEY_RULES.chefKidRate, Math.round(legacyAdult * 50) / 100),
+      minimumHeads: CHEF_MINIMUM_GUEST_HEADS,
+      source: 'legacy historical rate'
+    };
+  }
+
+  // Any order without a saved snapshot predates this pay-setting workflow.
+  // Keep the historical $15/$7.50 behavior until a manager explicitly assigns
+  // (or re-saves) a chef, which writes the current rate snapshot into the order.
+  const legacyAdult = chefRateNumber(MONEY_RULES.chefAdultRate, 15);
+  return {
+    adultRate: legacyAdult,
+    childRate: chefRateNumber(MONEY_RULES.chefKidRate, Math.round(legacyAdult * 50) / 100),
+    minimumHeads: CHEF_MINIMUM_GUEST_HEADS,
+    source: 'legacy unsnapshotted rate'
+  };
+}
+function buildChefRateSnapshot(notes = '', chef = null) {
+  let output = String(notes || '');
+  if (!chef) {
+    output = removeChefPayLine(output, CHEF_PAY_LABELS.snapshotAdult);
+    output = removeChefPayLine(output, CHEF_PAY_LABELS.snapshotChild);
+    output = removeChefPayLine(output, CHEF_PAY_LABELS.snapshotAt);
+    return { notes: output, adultRate: 0, childRate: 0, snapshotAt: '' };
+  }
+  const rates = profileChefRates(chef);
+  const snapshotAt = new Date().toISOString();
+  output = upsertChefPayLine(output, CHEF_PAY_LABELS.snapshotAdult, rates.adultRate.toFixed(2));
+  output = upsertChefPayLine(output, CHEF_PAY_LABELS.snapshotChild, rates.childRate.toFixed(2));
+  output = upsertChefPayLine(output, CHEF_PAY_LABELS.snapshotAt, snapshotAt);
+  return { notes: output, ...rates, snapshotAt };
+}
+function chefPayRuleText(orderOrMoney = {}) {
+  const adultRate = chefRateNumber(orderOrMoney.chefAdultRate, chefRateNumber(MONEY_RULES.chefAdultRate, 15));
+  const childRate = chefRateNumber(orderOrMoney.chefKidRate, Math.round(adultRate * 50) / 100);
+  return `$${adultRate.toFixed(2)}/adult · $${childRate.toFixed(2)}/kid · under ${CHEF_MINIMUM_GUEST_HEADS} guests paid as ${CHEF_MINIMUM_GUEST_HEADS} adult heads`;
+}
+function syncChefRosterFromProfiles(profiles = []) {
+  (profiles || []).forEach(profile => {
+    if (String(profile.role || '').toLowerCase() !== 'chef') return;
+    const status = String(profile.account_status || 'active').toLowerCase();
+    if (!['active','approved'].includes(status)) return;
+    const id = String(profile.id || '').trim();
+    const email = String(profile.email || '').trim().toLowerCase();
+    const name = String(profile.full_name || profile.name || profile.email || 'Chef').trim();
+    const rates = profileChefRates(profile);
+    let chef = CHEFS.find(item =>
+      (id && (String(item.id) === id || String(item.profileId || '') === id)) ||
+      (email && String(item.profileEmail || '').toLowerCase() === email) ||
+      (name && String(item.name || '').trim().toLowerCase() === name.toLowerCase())
+    );
+    if (!chef) {
+      chef = {
+        id,
+        name,
+        phone: profile.phone || '',
+        base: 'Live chef profile · manual route review',
+        lat: null,
+        lon: null,
+        maxParties: 3,
+        autoDispatchEligible: false
+      };
+      CHEFS.push(chef);
+    }
+    chef.profileId = id || chef.profileId || '';
+    chef.profileEmail = email || chef.profileEmail || '';
+    chef.name = name || chef.name;
+    chef.phone = profile.phone || chef.phone || '';
+    chef.notes = profile.notes || chef.notes || '';
+    chef.adultHeadRate = rates.adultRate;
+    chef.childHeadRate = rates.childRate;
+  });
+}
+function chefPayEditorHtml(person = {}, esc = escapeHtml) {
+  const rates = profileChefRates(person);
+  const notes = String(person.notes || '');
+  const explicitChildRate = chefRateNumber(
+    person.chefChildHeadRate ?? readChefPayLine(notes, CHEF_PAY_LABELS.profileChild),
+    0
+  );
+  const profileId = person.profileId || person.id || '';
+  const email = person.email || '';
+  const childPlaceholder = `Auto ${(rates.adultRate / 2).toFixed(2)}`;
+  return `<span class="chef-pay-editor" data-chef-pay-editor="${esc(profileId)}">
+    <label>Adult $<input type="number" min="0.01" max="500" step="0.01" value="${esc(rates.adultRate.toFixed(2))}" data-chef-adult-rate></label>
+    <label>Kid $<input type="number" min="0.01" max="500" step="0.01" value="${explicitChildRate > 0 ? esc(explicitChildRate.toFixed(2)) : ''}" placeholder="${esc(childPlaceholder)}" data-chef-child-rate></label>
+    <button type="button" data-save-chef-pay="${esc(profileId)}" data-chef-pay-email="${esc(email)}">Save pay</button>
+  </span>`;
+}
+
 const ROUTE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const ROUTE_COLOR_CLASSES = ['route-color-1','route-color-2','route-color-3','route-color-4','route-color-5','route-color-6'];
 const routePlanDateSelect = document.getElementById('routePlanDateSelect');
@@ -2820,7 +3188,8 @@ function dispatchCheckForChef(order, chef, orders) {
   return { ok:true, score, reason, previous, next, travelMin:previousTravelMin, miles:baseToOrderMiles, previousAddress };
 }
 function autoAssignOrder(order, existingOrders = getStoredOrders()) {
-  const checks = CHEFS.map(chef => ({ chef, ...dispatchCheckForChef(order, chef, existingOrders) }));
+  const autoChefs = CHEFS.filter(chef => chef.autoDispatchEligible !== false);
+  const checks = autoChefs.map(chef => ({ chef, ...dispatchCheckForChef(order, chef, existingOrders) }));
   const best = checks.filter(x => x.ok).sort((a,b) => a.score - b.score)[0] || checks.sort((a,b) => a.score - b.score)[0];
   const travelFee = order.travelFee || estimateTravelFeeByMiles(best?.miles);
   return {
@@ -2841,10 +3210,15 @@ function assignOrderToSpecificChef(order, chefId, existingOrders = getStoredOrde
   const chef = CHEFS.find(c => c.id === chefId);
   if (!chef) return {...order, assignedChef:'Unassigned', assignedChefId:'', assignmentStatus:'Manual review', assignmentReason:'No chef selected yet.'};
   const check = dispatchCheckForChef(order, chef, existingOrders.filter(o => o.id !== order.id));
+  const snapshot = buildChefRateSnapshot(order.specialNotes || order.admin_notes || '', chef);
   return {
     ...order,
     assignedChef: chef.name,
     assignedChefId: chef.id,
+    specialNotes: snapshot.notes,
+    chefAdultRateSnapshot: snapshot.adultRate,
+    chefChildRateSnapshot: snapshot.childRate,
+    chefRateSnapshotAt: snapshot.snapshotAt,
     assignmentStatus: check.ok ? 'Manually assigned · route fits' : 'Manually assigned · route conflict warning',
     assignmentReason: check.reason,
     estimatedDriveMin: check.travelMin || 45,
@@ -3084,16 +3458,22 @@ function calculateOrderMoney(order = {}) {
   }
 
   const companyFoodTotalAfterDiscount = Math.max(0, foodSubtotal - discount);
-  const companyBalanceDue = Math.max(0, guestTotalAfterDeposit - travelFee - Math.max(0, numberValue(order.njTollFee ?? order.nj_toll_fee, 0)));
-  const chefGuestRaw = adults * MONEY_RULES.chefAdultRate + kids * MONEY_RULES.chefKidRate;
-  const chefGuestPayout = Math.max(MONEY_RULES.chefMinimumPayout, chefGuestRaw);
-  const chefKeepsBeforeTip = chefGuestPayout + travelFee;
+  const njTollFee = Math.max(0, numberValue(order.njTollFee ?? order.nj_toll_fee, 0));
+  const companyBalanceDue = Math.max(0, guestTotalAfterDeposit - travelFee - njTollFee);
+  const chefRates = chefRatesForOrder(order);
+  const actualChefGuestCount = adults + kids;
+  const chefGuestRaw = actualChefGuestCount < chefRates.minimumHeads
+    ? chefRates.minimumHeads * chefRates.adultRate
+    : adults * chefRates.adultRate + kids * chefRates.childRate;
+  const chefGuestPayout = Math.round(Math.max(0, chefGuestRaw) * 100) / 100;
+  const chefTravelFeeTotal = Math.round((travelFee + njTollFee) * 100) / 100;
+  const chefKeepsBeforeTip = Math.round((chefGuestPayout + chefTravelFeeTotal) * 100) / 100;
   const chefReturnToCompany = Math.max(0, companyBalanceDue - chefGuestPayout);
   const ownerOwesChef = Math.max(0, chefGuestPayout - companyBalanceDue);
   const tip20 = Math.round(tipBasisBeforeDiscount * 0.20);
   const tip25 = Math.round(tipBasisBeforeDiscount * 0.25);
   const tip30 = Math.round(tipBasisBeforeDiscount * 0.30);
-  return { adults, kids, totalGuests, billableGuests, packageName, packagePrice, adultFoodTotal, kidFoodPrice, kidFoodTotal, minimumFoodTotal, packageSubtotal, proteinSelections, proteinSelectedTotal, proteinRequiredTotal, proteinPremiumCount, proteinUpcharge, addons, addonsTotal, qualifyingFoodTotal, minimumOrderAdjustment, foodSubtotal, waitstaffCount, waitstaffFee, additionalChefRequested, additionalChefFee, staffingFee, managerDiscount, couponDiscount, memberCreditUsed, discount, depositRequired, depositPaid, travelFee, taxRate, taxLabel, taxableSubtotal, salesTax, tipBasisBeforeDiscount, companyFoodTotalAfterDiscount, companyBalanceDue, guestTotalBeforeDeposit, guestTotalAfterDeposit, chefGuestRaw, chefGuestPayout, chefKeepsBeforeTip, chefReturnToCompany, ownerOwesChef, tip20, tip25, tip30, serverPricingVerified:hasServerPricing };
+  return { adults, kids, totalGuests, billableGuests, packageName, packagePrice, adultFoodTotal, kidFoodPrice, kidFoodTotal, minimumFoodTotal, packageSubtotal, proteinSelections, proteinSelectedTotal, proteinRequiredTotal, proteinPremiumCount, proteinUpcharge, addons, addonsTotal, qualifyingFoodTotal, minimumOrderAdjustment, foodSubtotal, waitstaffCount, waitstaffFee, additionalChefRequested, additionalChefFee, staffingFee, managerDiscount, couponDiscount, memberCreditUsed, discount, depositRequired, depositPaid, travelFee, njTollFee, chefTravelFeeTotal, taxRate, taxLabel, taxableSubtotal, salesTax, tipBasisBeforeDiscount, companyFoodTotalAfterDiscount, companyBalanceDue, guestTotalBeforeDeposit, guestTotalAfterDeposit, chefAdultRate:chefRates.adultRate, chefKidRate:chefRates.childRate, chefMinimumHeads:chefRates.minimumHeads, chefRateSource:chefRates.source, chefGuestRaw, chefGuestPayout, chefKeepsBeforeTip, chefReturnToCompany, ownerOwesChef, tip20, tip25, tip30, serverPricingVerified:hasServerPricing };
 }
 function invoiceDateLine(order) {
   return [order.eventDate, order.eventTime].filter(Boolean).join(' ');
@@ -3200,9 +3580,9 @@ function chefSettlementHtml(order) {
       <div><span>Sales tax (${printSafe(m.taxLabel)})</span><b>${money(m.salesTax)}</b></div>
       <div><span>Deposit already paid to company</span><b>-${money(m.depositPaid)}</b></div>
       <div class="important"><span>Food balance collected onsite</span><b>${money(m.companyBalanceDue)}</b></div>
-      <div><span>Chef guest payout rule</span><b>$15/adult · $7.50/kid · minimum $150</b></div>
+      <div><span>Chef guest payout rule</span><b>${printSafe(chefPayRuleText(m))}</b></div>
       <div class="important"><span>Chef guest payout</span><b>${money(m.chefGuestPayout)}</b></div>
-      <div><span>Travel fee belongs to chef</span><b>${money(m.travelFee)}</b></div>
+      <div><span>Travel fee belongs to chef</span><b>${money(m.chefTravelFeeTotal)}</b></div>
       <div><span>Optional tips belong to chef</span><b>100% chef</b></div>
       <div class="important"><span>Chef keeps now before tips</span><b>${money(m.chefKeepsBeforeTip)}</b></div>
       <div class="important return"><span>Chef returns to Phoenix Hibachi</span><b>${money(m.chefReturnToCompany)}</b></div>
@@ -3361,7 +3741,7 @@ function showBookingSuccess(order) {
   if (typeof successModal?.showModal === 'function') successModal.showModal();
 }
 function chefOptions(selectedId = '') {
-  return ['<option value="">Unassigned</option>', ...CHEFS.map(c => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(c.name)} · ${escapeHtml(c.base)}</option>`)].join('');
+  return ['<option value="">Unassigned</option>', ...CHEFS.map(c => { const r = profileChefRates(c); return `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(c.name)} · $${r.adultRate.toFixed(2)}/adult · ${escapeHtml(c.base)}</option>`; })].join('');
 }
 function staffCanAssign(role = currentDashboardRole) { return ['Admin','Manager','Customer Service'].includes(role); }
 function orderCard(order) {
@@ -3418,7 +3798,7 @@ function customerOrderCard(order) {
 function chefOrderCard(order) {
   const m = calculateOrderMoney(order);
   const route = googleMapUrl(order.address);
-  return `<article class="dispatch-card"><strong>${order.routeLabel ? `<span class="route-letter-badge">${escapeHtml(order.routeLabel)}</span> ` : ''}${escapeHtml(order.eventDate)} · ${escapeHtml(order.eventTime)}</strong><p><b>Order:</b> ${escapeHtml(order.id)}<br>${escapeHtml(order.address || 'No address')}<br>${escapeHtml(order.package)} · ${m.adults} adults · ${m.kids} kids<br>Proteins: ${escapeHtml(proteinSummary(m.proteinSelections))}<br>Chef guest payout: <b>${money(m.chefGuestPayout)}</b><br>Travel fee to chef: <b>${money(m.travelFee)}</b><br>Chef keeps before tips: <b>${money(m.chefKeepsBeforeTip)}</b><br>Return to Phoenix: <b>${money(m.chefReturnToCompany)}</b><br>Drive: ${escapeHtml(order.estimatedDriveMin || '?')} min · Route source: ${escapeHtml(order.routeFromAddress || 'Base')}<br>Event block: ${escapeHtml(order.eventBlockMin || eventBlockMinutes(order))} min</p><div class="order-actions"><a href="${route}" target="_blank" rel="noreferrer">Map</a><button type="button" data-print-chef="${escapeHtml(order.id)}">Print settlement</button><button type="button" data-download-pdf="${escapeHtml(order.id)}">Download PDF</button><button type="button" data-copy-order="${escapeHtml(order.id)}">Copy dispatch</button><a href="sms:?&body=${encodeURIComponent(orderChefText(order))}">SMS dispatch</a></div></article>`;
+  return `<article class="dispatch-card"><strong>${order.routeLabel ? `<span class="route-letter-badge">${escapeHtml(order.routeLabel)}</span> ` : ''}${escapeHtml(order.eventDate)} · ${escapeHtml(order.eventTime)}</strong><p><b>Order:</b> ${escapeHtml(order.id)}<br>${escapeHtml(order.address || 'No address')}<br>${escapeHtml(order.package)} · ${m.adults} adults · ${m.kids} kids<br>Proteins: ${escapeHtml(proteinSummary(m.proteinSelections))}<br>Chef guest payout: <b>${money(m.chefGuestPayout)}</b><br>Travel fee to chef: <b>${money(m.chefTravelFeeTotal)}</b><br>Chef keeps before tips: <b>${money(m.chefKeepsBeforeTip)}</b><br>Return to Phoenix: <b>${money(m.chefReturnToCompany)}</b><br>Drive: ${escapeHtml(order.estimatedDriveMin || '?')} min · Route source: ${escapeHtml(order.routeFromAddress || 'Base')}<br>Event block: ${escapeHtml(order.eventBlockMin || eventBlockMinutes(order))} min</p><div class="order-actions"><a href="${route}" target="_blank" rel="noreferrer">Map</a><button type="button" data-print-chef="${escapeHtml(order.id)}">Print settlement</button><button type="button" data-download-pdf="${escapeHtml(order.id)}">Download PDF</button><button type="button" data-copy-order="${escapeHtml(order.id)}">Copy dispatch</button><a href="sms:?&body=${encodeURIComponent(orderChefText(order))}">SMS dispatch</a></div></article>`;
 }
 
 function feedbackCard(item) { return `<article class="feedback-card"><strong>${escapeHtml(item.id)}</strong><p>${escapeHtml(item.feedbackType || 'Feedback')} · ${escapeHtml(item.name || '')} · ${escapeHtml(item.phone || '')}</p><p>${escapeHtml(item.message || '')}</p></article>`; }
@@ -3703,8 +4083,9 @@ function hidePeopleRecord(id) { const list = getHiddenPeopleIds(); list.push(Str
 function basePeopleRecords() {
   const hidden = new Set(getHiddenPeopleIds().map(String));
   const records = [];
-  if (supabaseProfile) records.push({ id:supabaseProfile.id || supabaseProfile.email, name:supabaseProfile.full_name || 'Current user', email:supabaseProfile.email || '', role:supabaseProfile.role || currentDashboardRole, status:supabaseProfile.account_status || 'active', source:'Current login', sourceType:'profile' });
-  getDashboardApplications().forEach(app => records.push({ id:app.id, name:app.name || 'Chef applicant', email:app.email || '', phone:app.phone || '', role:'chef', status:app.accountStatus || app.account_status || 'pending', source:'Chef application', sourceType:'chef_application' }));
+  if (supabaseProfile) records.push({ id:supabaseProfile.id || supabaseProfile.email, profileId:supabaseProfile.id || '', name:supabaseProfile.full_name || 'Current user', email:supabaseProfile.email || '', phone:supabaseProfile.phone || '', notes:supabaseProfile.notes || '', role:supabaseProfile.role || currentDashboardRole, status:supabaseProfile.account_status || 'active', source:'Current login', sourceType:'profile' });
+  if (Array.isArray(remoteProfilesCache)) remoteProfilesCache.forEach(profile => records.push({ id:profile.id || profile.email, profileId:profile.id || '', name:profile.full_name || profile.email || 'Profile', email:profile.email || '', phone:profile.phone || '', notes:profile.notes || '', role:profile.role || 'customer', status:profile.account_status || 'active', source:'Supabase profile', sourceType:'supabase_profile' }));
+  getDashboardApplications().forEach(app => records.push({ id:app.id, profileId:app.userId || app.user_id || '', name:app.name || 'Chef applicant', email:app.email || '', phone:app.phone || '', role:'chef', status:app.accountStatus || app.account_status || 'pending', source:'Chef application', sourceType:'chef_application' }));
   getMembershipApplications().forEach(mem => records.push({ id:mem.id, name:mem.fullName || 'Member applicant', email:mem.email || '', phone:mem.phone || '', role:'customer', status:mem.accountStatus || 'pending', source:'Membership application', sourceType:'membership_application' }));
   return records.filter(r => !hidden.has(String(r.id)));
 }
@@ -3732,7 +4113,12 @@ function renderPeopleManagement(role = currentDashboardRole) {
     const status = person.status || 'active';
     let actions = '';
     if (isChef) {
-      actions = `<button type="button" data-person-activate="${escapeHtml(person.id)}">Approve / Activate</button><button type="button" data-person-pause="${escapeHtml(person.id)}">Pause chef</button><button type="button" data-person-delete="${escapeHtml(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78(event,this)">Delete</button>`;
+      const statusKey = String(status || '').toLowerCase();
+      const profileBacked = ['profile','supabase_profile'].includes(String(person.sourceType || '')) && Boolean(person.profileId || person.id);
+      const paySettings = profileBacked && ['active','approved'].includes(statusKey)
+        ? chefPayEditorHtml(person, escapeHtml)
+        : '<small class="chef-pay-note">Approve and activate the Supabase chef profile before setting pay.</small>';
+      actions = `${paySettings}<button type="button" data-person-activate="${escapeHtml(person.id)}">Approve / Activate</button><button type="button" data-person-pause="${escapeHtml(person.id)}">Pause chef</button><button type="button" data-person-delete="${escapeHtml(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78(event,this)">Delete</button>`;
     } else if (isCustomer) {
       actions = `<button type="button" data-person-delete="${escapeHtml(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78(event,this)">Delete record</button>`;
     } else if (!isCurrentLogin) {
@@ -4077,6 +4463,21 @@ async function loadDashboardDataFromSupabase() {
     else console.warn('Supabase chef applications fetch failed:', appsError);
   } catch (error) {
     console.warn('Supabase chef applications fetch threw:', error);
+  }
+  try {
+    let profiles = [];
+    if (supabaseSession?.directRest) {
+      const token = supabaseActiveAccessToken();
+      profiles = token ? await supabaseDirectSelect('/rest/v1/profiles?select=*&order=full_name.asc', token) : [];
+    } else {
+      const { data, error: profilesError } = await client.from('profiles').select('*').order('full_name', { ascending:true });
+      if (profilesError) throw profilesError;
+      profiles = data || [];
+    }
+    remoteProfilesCache = Array.isArray(profiles) ? profiles : [];
+    syncChefRosterFromProfiles(remoteProfilesCache);
+  } catch (error) {
+    console.warn('Supabase profiles/pay settings fetch failed:', error);
   }
   await loadContactSettingsFromSupabaseV68();
 }
@@ -4704,36 +5105,87 @@ document.getElementById('addPeopleRecordBtn')?.addEventListener('click', () => {
   savePeopleRecords(list);
   renderPeopleManagement(currentDashboardRole);
 });
-document.addEventListener('click', (event) => {
+document.addEventListener('click', async (event) => {
   const activate = event.target.closest('[data-person-activate]');
   const pause = event.target.closest('[data-person-pause]');
   const del = event.target.closest('[data-person-delete]');
   const id = activate?.dataset.personActivate || pause?.dataset.personPause || del?.dataset.personDelete;
   if (!id || currentDashboardRole !== 'Admin') return;
   if (del && !confirm('Delete this local/admin record from the People panel? This does not delete a Supabase Auth login.')) return;
-  let list = getPeopleRecords();
-  let changedManual = false;
-  if (del) {
-    const before = list.length;
-    list = list.filter(p => String(p.id) !== String(id));
-    changedManual = before !== list.length;
-    if (!changedManual) {
-      saveMembershipApplications(getMembershipApplications().filter(p => String(p.id) !== String(id)));
-      saveStoredChefApplications(getStoredChefApplications().filter(p => String(p.id) !== String(id)));
-      hidePeopleRecord(id);
+
+  const statusButton = activate || pause;
+  const originalButtonText = statusButton?.textContent || '';
+  if (statusButton) {
+    statusButton.disabled = true;
+    statusButton.textContent = activate ? 'Approving…' : 'Pausing…';
+  }
+
+  try {
+    let list = getPeopleRecords();
+    if (del) {
+      const before = list.length;
+      list = list.filter(p => String(p.id) !== String(id));
+      if (before === list.length) {
+        saveMembershipApplications(getMembershipApplications().filter(p => String(p.id) !== String(id)));
+        saveStoredChefApplications(getStoredChefApplications().filter(p => String(p.id) !== String(id)));
+        hidePeopleRecord(id);
+      }
+      savePeopleRecords(list);
+      alert('Record removed from this dashboard. If this is a live Supabase Auth user, delete or disable the Auth user/profile in Supabase too.');
+      renderDashboard(currentDashboardRole);
+      return;
+    }
+
+    const applicationButton = activate || pause;
+    const isChefApplicationAction = !!applicationButton && (
+      !!applicationButton.closest('.application-card') ||
+      (typeof remoteChefApplicationsCache !== 'undefined' && (remoteChefApplicationsCache || []).some(app => String(app?.id) === String(id))) ||
+      getStoredChefApplications().some(app => String(app?.id) === String(id))
+    );
+
+    if (!isChefApplicationAction) {
+      if (activate) list = list.map(p => String(p.id) === String(id) ? {...p, status:'active'} : p);
+      if (pause) list = list.map(p => String(p.id) === String(id) ? {...p, status:'paused'} : p);
+      savePeopleRecords(list);
+      alert('Staff status updated in this dashboard. Supabase chef applications use the live approval flow.');
+      renderDashboard(currentDashboardRole);
+      return;
+    }
+
+    const result = await setChefApplicationApprovalStatus(id, pause ? 'pause' : 'approve');
+
+    // The Supabase write is already complete here. Local cache/refresh failures must not
+    // falsely tell the Admin that approval failed.
+    try {
+      list = list.map(p => String(p.id) === String(id) || String(p.id) === String(result.userId)
+        ? {...p, role:'chef', status:result.accountStatus}
+        : p);
+      savePeopleRecords(list);
+      saveStoredChefApplications(getStoredChefApplications().map(p => String(p.id) === String(id)
+        ? {...p, userId:result.userId, status:result.applicationStatus, accountStatus:result.accountStatus}
+        : p));
+    } catch (cacheError) {
+      console.warn('Chef approval saved in Supabase; local cache refresh skipped:', cacheError);
+    }
+
+    try {
+      if (supabaseSession) await loadDashboardDataFromSupabase();
+    } catch (refreshError) {
+      console.warn('Chef approval saved in Supabase; dashboard refresh failed:', refreshError);
+    }
+    renderDashboard(currentDashboardRole);
+    alert(activate
+      ? 'Chef application approved. The Supabase profile is active and the chef can sign in.'
+      : 'Chef account paused in Supabase.');
+  } catch (error) {
+    console.error('Chef approval/status update failed:', error);
+    alert(`Chef status was not changed. ${error?.message || error}`);
+  } finally {
+    if (statusButton?.isConnected) {
+      statusButton.disabled = false;
+      statusButton.textContent = originalButtonText;
     }
   }
-  if (activate) {
-    list = list.map(p => String(p.id) === String(id) ? {...p, status:'active'} : p);
-    saveStoredChefApplications(getStoredChefApplications().map(p => String(p.id) === String(id) ? {...p, status:'approved', accountStatus:'active'} : p));
-  }
-  if (pause) {
-    list = list.map(p => String(p.id) === String(id) ? {...p, status:'paused'} : p);
-    saveStoredChefApplications(getStoredChefApplications().map(p => String(p.id) === String(id) ? {...p, status:'paused', accountStatus:'paused'} : p));
-  }
-  savePeopleRecords(list);
-  alert(del ? 'Record removed from this dashboard. If this is a live Supabase Auth user, delete or disable the Auth user/profile in Supabase too.' : 'Chef/staff status updated locally. For live Supabase users, also update the profiles row or approval function.');
-  renderDashboard(currentDashboardRole);
 });
 renderBookingAcceptanceState();
 // v20 account menu controls
@@ -7655,7 +8107,7 @@ setTimeout(() => {
       const m = calculateOrderMoney(order);
       return {
         guestPayout: Number(m.chefGuestPayout || 0),
-        travelFee: Number(m.travelFee || 0),
+        travelFee: Number(m.chefTravelFeeTotal ?? m.travelFee ?? 0),
         keepsBeforeTip: Number(m.chefKeepsBeforeTip || 0),
         returnToCompany: Number(m.chefReturnToCompany || 0)
       };
@@ -8115,7 +8567,7 @@ setTimeout(() => {
     const confirmedChef = v101ConfirmedChef(order);
     const staffChef = v101InternalChef(order);
     const currentChefId = confirmedChef.id || staffChef.id || '';
-    const chefOptions = ['<option value="">Pending / unassigned</option>', ...(Array.isArray(CHEFS) ? CHEFS : []).map(c => `<option value="${v101Escape(c.id)}" ${String(currentChefId) === String(c.id) ? 'selected' : ''}>${v101Escape(c.name)} · ${v101Escape(c.base || c.zone || '')}</option>`)].join('');
+    const chefOptions = ['<option value="">Pending / unassigned</option>', ...(Array.isArray(CHEFS) ? CHEFS : []).map(c => { const r = profileChefRates(c); return `<option value="${v101Escape(c.id)}" ${String(currentChefId) === String(c.id) ? 'selected' : ''}>${v101Escape(c.name)} · $${r.adultRate.toFixed(2)}/adult · ${v101Escape(c.base || c.zone || '')}</option>`; })].join('');
     const map = googleMapUrl?.(order.address || '') || '#';
     return `<div class="order-workflow-panel-v101" data-v101-panel="${v101Escape(order.id || '')}" hidden>
       <div class="order-detail-grid-v101">
@@ -8301,8 +8753,10 @@ setTimeout(() => {
     notes = v101UpsertNote(notes, NOTE_LABELS.chefName, chef?.name || '');
     notes = v101UpsertNote(notes, NOTE_LABELS.chefPhone, chef?.phone || '');
     notes = v101UpsertNote(notes, NOTE_LABELS.customerVisibleNote, chef ? `Your assigned chef is ${chef.name}.` : 'Chef assignment is pending manager confirmation.');
+    const snapshot = buildChefRateSnapshot(notes, chef);
+    notes = snapshot.notes;
     const status = chef ? (String(order.status || '').toLowerCase().includes('confirm') ? 'Confirmed - chef assigned' : 'Chef assigned') : 'Pending chef assignment';
-    const ok = await v101UpdateBooking(orderId, { status, admin_notes: notes }, { status, specialNotes: notes, assignedChefId: chef?.id || '', assignedChef: chef?.name || 'Unassigned' });
+    const ok = await v101UpdateBooking(orderId, { status, admin_notes: notes }, { status, specialNotes: notes, assignedChefId: chef?.id || '', assignedChef: chef?.name || 'Unassigned', chefAdultRateSnapshot:snapshot.adultRate, chefChildRateSnapshot:snapshot.childRate, chefRateSnapshotAt:snapshot.snapshotAt });
     alert(ok ? 'Chef assignment saved. Customer portal will show the chef name.' : 'Chef assignment saved locally. Supabase update did not confirm; check login/RLS.');
   }
 
@@ -8517,7 +8971,7 @@ setTimeout(() => {
     return all.map(t => `<option value="${esc(t)}" ${t === current ? 'selected' : ''}>${esc(t)}</option>`).join('');
   }
   function chefOptions(selectedId = ''){
-    return ['<option value="">Pending / unassigned</option>', ...(Array.isArray(CHEFS) ? CHEFS : []).map(c => `<option value="${esc(c.id)}" ${String(c.id) === String(selectedId) ? 'selected' : ''}>${esc(c.name)} · ${esc(c.base || c.zone || '')}</option>`)].join('');
+    return ['<option value="">Pending / unassigned</option>', ...(Array.isArray(CHEFS) ? CHEFS : []).map(c => { const r = profileChefRates(c); return `<option value="${esc(c.id)}" ${String(c.id) === String(selectedId) ? 'selected' : ''}>${esc(c.name)} · $${r.adultRate.toFixed(2)}/adult · ${esc(c.base || c.zone || '')}</option>`; })].join('');
   }
 
   function updateLocal(orderId, localPatch = {}){
@@ -8648,8 +9102,10 @@ setTimeout(() => {
     notes = upsertNote(notes, LABELS.chefName, chef?.name || '');
     notes = upsertNote(notes, LABELS.chefPhone, chef?.phone || '');
     notes = upsertNote(notes, LABELS.customerVisibleNote, chef ? `Your assigned chef is ${chef.name}.` : 'Chef assignment is pending manager confirmation.');
+    const snapshot = buildChefRateSnapshot(notes, chef);
+    notes = snapshot.notes;
     const status = chef ? (String(order.status || '').toLowerCase().includes('confirm') ? 'Confirmed - chef assigned' : 'Chef assigned') : 'Pending chef assignment';
-    const ok = await updateRemote(orderId, { status, admin_notes: notes }, { status, specialNotes: notes, assignedChefId: chef?.id || '', assignedChef: chef?.name || 'Unassigned' });
+    const ok = await updateRemote(orderId, { status, admin_notes: notes }, { status, specialNotes: notes, assignedChefId: chef?.id || '', assignedChef: chef?.name || 'Unassigned', chefAdultRateSnapshot:snapshot.adultRate, chefChildRateSnapshot:snapshot.childRate, chefRateSnapshotAt:snapshot.snapshotAt });
     alert(ok ? 'Chef assignment saved.' : 'Saved locally, but Supabase did not confirm.');
   }
   function togglePanel(orderId, focus){
@@ -8878,18 +9334,22 @@ setTimeout(() => {
     area.classList.add('phx-one-page-fit');
 
     const textLength = (sheet.innerText || '').replace(/\s+/g, ' ').trim().length;
-    const rowCount = sheet.querySelectorAll('.invoice-row,.invoice-labels div,.invoice-totals div,.invoice-rule-box span,.tip-suggestions div,.settlement-grid div,.settlement-money div,.settlement-checks label').length;
+    const rowCount = sheet.querySelectorAll('.invoice-row,.invoice-labels div,.invoice-totals div,.invoice-rule-box span,.tip-suggestions div,.tip-suggestions-final tr,.settlement-grid div,.settlement-money div,.settlement-checks label').length;
     const addonCount = sheet.querySelectorAll('.invoice-row').length;
+    const longestBlock = [...sheet.querySelectorAll('.invoice-notes,.invoice-protein-detail,.invoice-remark,.invoice-addon-alert,.settlement-grid span')]
+      .reduce((max, node) => Math.max(max, String(node.textContent || '').trim().length), 0);
 
     let mode = 'fill';
-    if (textLength > 2200 || rowCount > 28 || addonCount > 8) mode = 'normal';
-    if (textLength > 3200 || rowCount > 38 || addonCount > 13) mode = 'tight';
+    if (textLength > 1900 || rowCount > 25 || addonCount > 7 || longestBlock > 260) mode = 'normal';
+    if (textLength > 2800 || rowCount > 35 || addonCount > 11 || longestBlock > 520) mode = 'tight';
+    if (textLength > 4100 || rowCount > 48 || addonCount > 17 || longestBlock > 900) mode = 'ultra';
 
     area.dataset.printFit = mode;
   }
 
   const runPrintBtn = document.getElementById('runPrintBtn');
   runPrintBtn?.addEventListener('click', preparePhoenixOnePagePrint, true);
+  window.addEventListener('beforeprint', preparePhoenixOnePagePrint);
 
   window.addEventListener('afterprint', () => {
     const area = document.getElementById('printArea');
@@ -9009,7 +9469,8 @@ setTimeout(() => {
       const companyBalanceDue = hasServerBalance
         ? Math.max(0, guestTotalAfterDeposit - travelFee - Number(base.njTollFee || 0))
         : Math.max(0, Number(base.companyBalanceDue || 0) - Math.max(0, managerDiscount - baseManagerDiscount));
-      const chefKeepsBeforeTip = Number(base.chefGuestPayout || 0) + travelFee;
+      const chefTravelFeeTotal = Math.round((travelFee + Number(base.njTollFee || 0)) * 100) / 100;
+      const chefKeepsBeforeTip = Math.round((Number(base.chefGuestPayout || 0) + chefTravelFeeTotal) * 100) / 100;
       const chefReturnToCompany = Math.max(0, companyBalanceDue - Number(base.chefGuestPayout || 0));
       const ownerOwesChef = Math.max(0, Number(base.chefGuestPayout || 0) - companyBalanceDue);
       return {
@@ -9028,6 +9489,7 @@ setTimeout(() => {
         guestTotalBeforeDeposit,
         guestTotalAfterDeposit,
         companyBalanceDue,
+        chefTravelFeeTotal,
         chefKeepsBeforeTip,
         chefReturnToCompany,
         ownerOwesChef,
@@ -12353,7 +12815,7 @@ setTimeout(() => {
         const mergedBadge = Number(person.duplicateCount || 1) > 1 ? '<small class="status-ok">Merged duplicate sources</small>' : '';
         let actions = '';
         if (isChef) {
-          actions = `<button type="button" data-person-activate="${safeEscape(person.id)}">Approve / Activate</button><button type="button" data-person-pause="${safeEscape(person.id)}">Pause chef</button><button type="button" data-person-delete="${safeEscape(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78 ? window.PHX_DELETE_PERSON_V78(event,this) : true">Delete</button>`;
+          actions = `${chefPayEditorHtml(person, safeEscape)}<button type="button" data-person-activate="${safeEscape(person.id)}">Approve / Activate</button><button type="button" data-person-pause="${safeEscape(person.id)}">Pause chef</button><button type="button" data-person-delete="${safeEscape(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78 ? window.PHX_DELETE_PERSON_V78(event,this) : true">Delete</button>`;
         } else if (isCustomer) {
           actions = `<button type="button" data-person-delete="${safeEscape(person.id)}" onclick="return window.PHX_DELETE_PERSON_V78 ? window.PHX_DELETE_PERSON_V78(event,this) : true">Delete record</button>`;
         } else if (!isCurrentLogin) {
@@ -12440,6 +12902,74 @@ setTimeout(() => {
   document.addEventListener('DOMContentLoaded', () => {
     try { cleanupManualPeopleDuplicatesV131(); } catch {}
   });
+
+  document.addEventListener('click', async function saveChefPayRateV131(event) {
+    const button = event.target?.closest?.('[data-save-chef-pay]');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation?.();
+
+    if (typeof currentDashboardRole !== 'undefined' && currentDashboardRole !== 'Admin') {
+      toast('Only Admin can change chef pay rates.', 'info');
+      return;
+    }
+    const editor = button.closest('[data-chef-pay-editor]');
+    const adultRate = chefRateNumber(editor?.querySelector('[data-chef-adult-rate]')?.value, 0);
+    const childInput = String(editor?.querySelector('[data-chef-child-rate]')?.value || '').trim();
+    const childRateIsAutomatic = !childInput;
+    const childRate = childRateIsAutomatic
+      ? (adultRate > 0 ? Math.round(adultRate * 50) / 100 : 0)
+      : chefRateNumber(childInput, 0);
+    if (!(adultRate > 0) || !(childRate > 0) || adultRate > 500 || childRate > 500) {
+      toast('Enter a valid adult and child rate between $0.01 and $500.', 'info', 5200);
+      return;
+    }
+
+    const requestedId = String(button.dataset.saveChefPay || '').trim();
+    const requestedEmail = String(button.dataset.chefPayEmail || '').trim().toLowerCase();
+    const profile = (Array.isArray(remoteProfilesCache) ? remoteProfilesCache : []).find(row =>
+      (requestedId && String(row.id || '') === requestedId) ||
+      (requestedEmail && String(row.email || '').trim().toLowerCase() === requestedEmail)
+    );
+    if (!profile?.id) {
+      toast('Approve/link this chef to a Supabase profile before saving a permanent pay rate.', 'info', 6200);
+      return;
+    }
+
+    let notes = String(profile.notes || '');
+    notes = upsertChefPayLine(notes, CHEF_PAY_LABELS.profileAdult, adultRate.toFixed(2));
+    notes = childRateIsAutomatic
+      ? removeChefPayLine(notes, CHEF_PAY_LABELS.profileChild)
+      : upsertChefPayLine(notes, CHEF_PAY_LABELS.profileChild, childRate.toFixed(2));
+    const client = initSupabaseClient?.();
+    const token = supabaseActiveAccessToken?.();
+    button.disabled = true;
+    const originalText = button.textContent;
+    button.textContent = 'Saving…';
+    try {
+      let updated = null;
+      if (client && supabaseSession && !supabaseSession.directRest) {
+        const { data, error } = await client.from('profiles').update({ notes }).eq('id', profile.id).select('*').maybeSingle();
+        if (error) throw error;
+        updated = data;
+      } else if (token) {
+        const rows = await supabaseDirectUpdate('profiles', `id=eq.${encodeURIComponent(profile.id)}`, { notes }, token);
+        updated = Array.isArray(rows) ? rows[0] : null;
+      }
+      if (!updated?.id) throw new Error('Supabase returned no updated profile row. Check Admin permission/RLS.');
+      remoteProfilesCache = (remoteProfilesCache || []).map(row => String(row.id) === String(profile.id) ? { ...row, ...updated, notes } : row);
+      syncChefRosterFromProfiles(remoteProfilesCache);
+      toast(`Chef pay saved: $${adultRate.toFixed(2)}/adult · ${childRateIsAutomatic ? 'kid auto 50% ($' + childRate.toFixed(2) + ')' : '$' + childRate.toFixed(2) + '/kid'}. Existing order snapshots were not changed.`, 'success', 6000);
+      renderPeopleManagement(typeof currentDashboardRole !== 'undefined' ? currentDashboardRole : 'Admin');
+    } catch (error) {
+      console.error('Chef pay save failed:', error);
+      toast('Chef pay was not saved: ' + (error?.message || error), 'info', 7000);
+    } finally {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+  }, true);
 })();
 
 /* ======================================================================
@@ -13949,13 +14479,11 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
     return ['draft_checkout','draft','pending_customer_completion'].includes(state);
   }
   function isInactive(order){
-    const state = `${clean(order?.requestStatus || order?.request_status)} ${clean(order?.status)}`.toLowerCase();
-    if (/abandon|expired|cancel|deleted|removed|complete/.test(state)) return true;
-    const rawDate = clean(order?.eventDate || order?.event_date);
-    if (rawDate) {
-      const d = new Date(rawDate.length === 10 ? `${rawDate}T23:59:59` : rawDate);
-      if (!Number.isNaN(d.getTime()) && d.getTime() < Date.now()) return true;
-    }
+    const rawState = `${clean(order?.requestStatus || order?.request_status)} ${clean(order?.status)}`.toLowerCase();
+    const state = rawState.replace(/[^a-z0-9]+/g, ' ').trim();
+    // Past and Completed orders are valid business records and must remain visible.
+    // Only genuinely cancelled/abandoned/deleted lifecycle states are excluded.
+    if (/\b(abandoned?|expired?|cancel(?:led|ed)?|deleted?|removed?|rejected?|void(?:ed)?|inactive)\b/.test(state)) return true;
     const expiry = clean(order?.checkoutExpiresAt || order?.checkout_expires_at);
     if (isDraft(order) && expiry) {
       const e = new Date(expiry);
@@ -13964,7 +14492,20 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
     return false;
   }
   function isOfficial(order){ return !!order && !isDraft(order) && !isInactive(order); }
+  function isCompletedOrder(order){
+    const state = `${clean(order?.requestStatus || order?.request_status)} ${clean(order?.status)}`
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return /\b(completed?|complete)\b/.test(state);
+  }
+  function isPastOrder(order){
+    const rawDate = clean(order?.eventDate || order?.event_date);
+    if (!rawDate) return false;
+    const d = new Date(rawDate.length === 10 ? `${rawDate}T23:59:59` : rawDate);
+    return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
+  }
+  function isActiveUpcoming(order){ return isOfficial(order) && !isCompletedOrder(order) && !isPastOrder(order); }
   window.phoenixIsOfficialBookingV234 = isOfficial;
+  window.phoenixIsActiveUpcomingBookingV234 = isActiveUpcoming;
 
   async function lifecycle(action, payload = {}, options = {}) {
     const cfg = window.PHOENIX_PAYMENT_CONFIG || {};
@@ -14229,7 +14770,7 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
     const verifyEmail = email(contact); const verifyDigits = digits(contact);
     const rows = [...(typeof getStoredOrders==='function' ? getStoredOrders() : []), ...(Array.isArray(window.remoteOrdersCache)?window.remoteOrdersCache:[])];
     const seen = new Set();
-    return rows.filter(isOfficial).filter(order => {
+    return rows.filter(isActiveUpcoming).filter(order => {
       const id=bookingNumber(order).toUpperCase(); const oe=email(order.email||order.customer_email); const op=digits(order.phone||order.customer_phone);
       const direct = id === q.toUpperCase() || (qEmail.includes('@') && oe===qEmail) || (qDigits.length>=7 && op===qDigits);
       if (!direct) return false;
