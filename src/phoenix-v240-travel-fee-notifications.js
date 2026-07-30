@@ -5,11 +5,11 @@
   window.__PHX_V240_TRAVEL_FEE_NOTIFICATIONS__ = {
     version: 'v240',
     rules: {
-      baseFee: 50,
-      includedMiles: 20,
-      perExtraMile: 2,
-      njTollFee: 30,
-      customQuoteAboveMiles: 100
+      freeMiles: 20,
+      flatThroughMiles: 40,
+      flatAmount: 50,
+      perMileAfter40: 1.5,
+      njTollFee: 30
     }
   };
 
@@ -88,11 +88,11 @@
       }
       return fallback;
     };
-    RULES.baseFee = readRule(['travelFeeBase', 'travelFeeBaseFee', 'defaultTravelFee'], RULES.baseFee || 50);
-    RULES.includedMiles = readRule(['travelFeeIncludedMiles', 'travelFeeBaseMiles'], RULES.includedMiles || 20);
-    RULES.perExtraMile = readRule(['travelFeePerExtraMile', 'feePerMile'], RULES.perExtraMile || 2);
-    RULES.njTollFee = readRule(['njTollFee', 'nj_toll_fee'], RULES.njTollFee || 30);
-    RULES.customQuoteAboveMiles = readRule(['travelFeeCustomQuoteMiles', 'customQuoteAboveMiles'], RULES.customQuoteAboveMiles || 100);
+    RULES.freeMiles = readRule(['travelFeeFreeMiles'], 20);
+    RULES.flatThroughMiles = readRule(['travelFeeFlatThroughMiles'], 40);
+    RULES.flatAmount = readRule(['travelFeeFlatAmount'], 50);
+    RULES.perMileAfter40 = readRule(['travelFeePerMileAfter40'], 1.5);
+    RULES.njTollFee = readRule(['njTollFee', 'nj_toll_fee'], 30);
     window.PHX_V240_TRAVEL_RULES = RULES;
     return RULES;
   }
@@ -199,9 +199,9 @@
     const rules = syncRulesFromPricing();
     const distance = Number(miles);
     if (!Number.isFinite(distance) || distance < 0) return null;
-    if (distance > rules.customQuoteAboveMiles) return null;
-    const extraMiles = Math.max(0, Math.ceil(distance - rules.includedMiles));
-    return rules.baseFee + extraMiles * rules.perExtraMile;
+    if (distance <= rules.freeMiles) return 0;
+    if (distance <= rules.flatThroughMiles) return rules.flatAmount;
+    return Math.round((rules.flatAmount + (distance - rules.flatThroughMiles) * rules.perMileAfter40) * 100) / 100;
   }
 
   syncRulesFromPricing();
@@ -364,7 +364,7 @@
       out = out.replace(/<div class="invoice-row[^"]*phx-v240-nj-toll-row[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
       out = out.replace(/<div class="invoice-row[^"]*"[^>]*>\s*<span>\s*(?:NJ Toll Fee|New Jersey route[^<]*)<\/span>[\s\S]*?<\/div>/gi, '');
       out = out.replace(/(<div class="invoice-row[^"]*"[^>]*>\s*<span>Travel Fee<\/span>\s*<em>)[\s\S]*?(<\/em>\s*<b[^>]*>)[\s\S]*?(<\/b>\s*<\/div>)/i,
-        combinedTravel > 0 ? `$1$2Total: ${moneyText(combinedTravel)}$3` : '');
+        travel > 0 ? `$1$2Total: ${moneyText(travel)}$3${toll > 0 ? `<div class="invoice-row phx-v240-nj-toll-row"><span>NJ Toll Fee</span><em>Bridge toll</em><b>Total: ${moneyText(toll)}</b></div>` : ''}` : (toll > 0 ? `<div class="invoice-row phx-v240-nj-toll-row"><span>NJ Toll Fee</span><em>Bridge toll</em><b>Total: ${moneyText(toll)}</b></div>` : ''));
       out = out.replace(/<div class="invoice-brand">[\s\S]*?<\/div>/i,
         '<div class="invoice-brand invoice-brand-v255"><strong>PHOENIX HIBACHI</strong><span>Phone: <a href="tel:+15165183325">(516) 518-3325</a></span><span>Email: <a href="mailto:booking@phoenix-hibachi.com">booking@phoenix-hibachi.com</a></span><span>Website: <a href="https://phoenix-hibachi.com">phoenix-hibachi.com</a></span></div>');
       return out;
@@ -378,12 +378,19 @@
 
     const travelRows = [...root.querySelectorAll('.invoice-row')].filter(row => /^travel fee$/i.test(text(row.querySelector('span')?.textContent)));
     travelRows.forEach(row => {
-      if (combinedTravel <= 0) { row.remove(); return; }
+      if (travel <= 0) { row.remove(); return; }
       const amount = row.querySelector('b') || row.querySelector('span:last-child');
-      if (amount) amount.textContent = `Total: ${moneyText(combinedTravel)}`;
+      if (amount) amount.textContent = `Total: ${moneyText(travel)}`;
       const note = row.querySelector('em');
       if (note) note.textContent = '';
     });
+    if (toll > 0) {
+      const tollRow = document.createElement('div');
+      tollRow.className = 'invoice-row phx-v240-nj-toll-row';
+      tollRow.innerHTML = `<span>NJ Toll Fee</span><em>Bridge toll</em><b>Total: ${moneyText(toll)}</b>`;
+      const anchor = travelRows[travelRows.length - 1] || root.querySelector('.invoice-row');
+      if (anchor?.parentNode) anchor.parentNode.insertBefore(tollRow, anchor.nextSibling);
+    }
 
     const directFinal = asNumber(order.finalTotal ?? order.final_total ?? ((order.orderTotalCents ?? order.order_total_cents) != null ? asNumber(order.orderTotalCents ?? order.order_total_cents, 0) / 100 : 0), 0);
     const directBalanceRaw = order.balanceDue ?? order.balance_due ?? ((order.balanceDueCents ?? order.balance_due_cents) != null ? asNumber(order.balanceDueCents ?? order.balance_due_cents, 0) / 100 : null);
@@ -565,21 +572,19 @@
     const rules = syncRulesFromPricing();
     const card = document.createElement('article');
     card.className = 'phx-v240-travel-rule-card';
-    card.innerHTML = `<h4>Travel fee rules</h4><p class="small-muted">Saved here updates address estimates, Booking totals, Admin cards, customer Portal, and Invoice display immediately after admin save.</p>${
-      pricingInput('moneyRules.travelFeeBase', rules.baseFee, 'Base travel fee ($)')
+    card.innerHTML = `<h4>Travel fee rules</h4><p class="small-muted">Final rule: 0–20 miles free; over 20 through 40 miles is $50; over 40 miles is $50 plus $1.50 per mile beyond 40. Every NJ order adds a separate $30 bridge toll.</p>${
+      pricingInput('moneyRules.travelFeeFreeMiles', rules.freeMiles, 'Free through miles')
     }${
-      pricingInput('moneyRules.travelFeeIncludedMiles', rules.includedMiles, 'Miles included in base')
+      pricingInput('moneyRules.travelFeeFlatThroughMiles', rules.flatThroughMiles, '$50 through miles')
     }${
-      pricingInput('moneyRules.travelFeePerExtraMile', rules.perExtraMile, 'Extra mileage rate ($ / mile)')
+      pricingInput('moneyRules.travelFeeFlatAmount', rules.flatAmount, 'Flat travel fee ($)')
     }${
-      pricingInput('moneyRules.njTollFee', rules.njTollFee, 'NJ toll fee ($)')
+      pricingInput('moneyRules.travelFeePerMileAfter40', rules.perMileAfter40, 'Rate after 40 miles ($ / mile)')
     }${
-      pricingInput('moneyRules.travelFeeCustomQuoteMiles', rules.customQuoteAboveMiles, 'Custom quote above miles')
+      pricingInput('moneyRules.njTollFee', rules.njTollFee, 'NJ bridge toll ($)')
     }`;
     const chefCard = Array.from(grid.querySelectorAll('article')).find(article => /Chef payout|business rules/i.test(article.textContent || ''));
     grid.insertBefore(card, chefCard || null);
-    const manualDefault = document.querySelector('[data-price-field="moneyRules.defaultTravelFee"]');
-    if (manualDefault && asNumber(manualDefault.value, 0) <= 0) manualDefault.value = String(rules.baseFee);
   }
 
   function updateOrderBeforeManualTravelSave(button) {

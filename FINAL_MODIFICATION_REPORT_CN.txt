@@ -1,0 +1,35 @@
+Phoenix Hibachi 最终车费规则修改报告
+
+基线：用户上传的 phoenix-hibachi-live-main(5).zip
+
+最终规则：
+1. 0–20英里：车费 $0。
+2. 超过20英里至40英里：固定车费 $50。
+3. 超过40英里：$50 +（总英里数－40）× $1.50。
+4. 所有 New Jersey 订单：额外收取独立的 $30 NJ Bridge Toll。
+
+已删除/停用：
+- 20英里后每英里 $2。
+- 60/80/100英里旧阶梯。
+- NJ/CT $100 起步规则。
+- 80英里阈值。
+- 100英里后人工报价规则。
+
+修改覆盖：
+- 顾客端地址车费估算。
+- 前端订单金额计算。
+- 管理后台价格规则表单。
+- Supabase booking-lifecycle 服务端安全复算。
+- Stripe checkout 服务端安全复算。
+- NJ过桥费独立字段、发票独立行。
+- V240/V241自动验证脚本。
+- package-lock npm下载地址已改回公开 registry.npmjs.org。
+
+验证结果：
+- 最终车费规则测试：27/27通过。
+- 订单修改测试：77/77通过。
+- SMS测试：全部通过。
+- JavaScript语法检查：通过。
+
+注意：
+当前执行环境没有安装Vite依赖，因此没有在此环境完成 npm run build。代码包已经修正package-lock；在联网Windows电脑运行 npm install 后即可执行 npm run build。

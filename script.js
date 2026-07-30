@@ -1547,12 +1547,12 @@ const PHX_DEFAULT_PRICING_V140 = {
     minimumBillableGuests: 0,
     minimumFoodOrder: 550,
     estimatedFoodCostRate: 35,
-    defaultTravelFee: 50,
-    travelFeeBase: 50,
-    travelFeeIncludedMiles: 20,
-    travelFeePerExtraMile: 2,
+    defaultTravelFee: 0,
+    travelFeeFreeMiles: 20,
+    travelFeeFlatThroughMiles: 40,
+    travelFeeFlatAmount: 50,
+    travelFeePerMileAfter40: 1.5,
     njTollFee: 30,
-    travelFeeCustomQuoteMiles: 100,
     salesTaxRate: 8.875
   }
 };
@@ -2676,17 +2676,10 @@ const DISPATCH_CONFIG = {
   averageMph: 28,
   setupBufferMin: 20,
   packBufferMin: 15,
-  travelFeeTiers: [
-    { max:20, fee:0 },
-    { max:40, fee:50 },
-    { max:60, fee:100 },
-    { max:80, fee:150 },
-    { max:100, fee:200 }
-  ],
-  customQuoteAboveMiles: 100,
-  baseTravelFee: 0,
-  feePerMile: 2,
-  minimumTravelFee: 0
+  travelFeeFreeMiles: 20,
+  travelFeeFlatThroughMiles: 40,
+  travelFeeFlatAmount: 50,
+  travelFeePerMileAfter40: 1.5
 };
 const CHEFS = [
   { id:'ken', name:'Chef Ken', phone:'+1 000-000-0101', base:'Brooklyn / Queens', lat:40.6306, lon:-74.0093, maxParties:3 },
@@ -3045,14 +3038,17 @@ function estimateTravelMinutes(miles) {
   return Math.max(12, Math.round((miles / DISPATCH_CONFIG.averageMph) * 60 + 10));
 }
 function estimateTravelFeeByMiles(miles, state = '') {
-  // V2.2: fixed one-way driving-distance tiers. Actual chef driving time or route changes
-  // never change the customer price. Tolls/parking remain manager-reviewed because the
-  // current Geoapify route response does not provide a reliable dollar toll amount.
+  // Final one-way driving-distance rule: 0-20 miles free; over 20 through 40 miles is $50;
+  // over 40 miles is $50 plus $1.50 for each mile beyond 40. NJ toll is calculated separately.
   const distance = Number(miles);
   if (!Number.isFinite(distance) || distance < 0) return null;
-  if (distance > Number(DISPATCH_CONFIG.customQuoteAboveMiles || 100)) return null;
-  const tier = (DISPATCH_CONFIG.travelFeeTiers || []).find(row => distance <= Number(row.max));
-  return tier ? Number(tier.fee || 0) : null;
+  const freeMiles = Number(DISPATCH_CONFIG.travelFeeFreeMiles || 20);
+  const flatThrough = Number(DISPATCH_CONFIG.travelFeeFlatThroughMiles || 40);
+  const flatAmount = Number(DISPATCH_CONFIG.travelFeeFlatAmount || 50);
+  const extraRate = Number(DISPATCH_CONFIG.travelFeePerMileAfter40 || 1.5);
+  if (distance <= freeMiles) return 0;
+  if (distance <= flatThrough) return flatAmount;
+  return Math.round((flatAmount + (distance - flatThrough) * extraRate) * 100) / 100;
 }
 let travelRouteAbortController = null;
 let travelRouteRequestId = 0;

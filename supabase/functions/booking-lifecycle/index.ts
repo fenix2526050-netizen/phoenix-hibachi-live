@@ -128,11 +128,11 @@ const DEFAULT_PRICING: PricingConfig = {
     minimumFoodOrder:550,
     depositRequired:200,
     defaultTravelFee:50,
-    travelFeeBase:50,
-    travelFeeIncludedMiles:20,
-    travelFeePerExtraMile:2,
+    travelFeeFreeMiles:20,
+    travelFeeFlatThroughMiles:40,
+    travelFeeFlatAmount:50,
+    travelFeePerMileAfter40:1.5,
     njTollFee:30,
-    travelFeeCustomQuoteMiles:100,
     salesTaxRate:8.875,
   },
 }
@@ -254,22 +254,19 @@ function haversineMiles(lat1: number, lon1: number, lat2: number, lon2: number) 
 function secureTravelFee(b: Row, options: Row, pricing: PricingConfig) {
   if (options.waiveTravel === true) return 0
   const rules = pricing.moneyRules
-  const base = Math.max(0, Number(rules.travelFeeBase ?? rules.defaultTravelFee ?? 50) || 50)
   const explicit = Math.max(0, moneyField(options.travelFee, b.travel_fee, b.travelFee))
   if (options.adminTravel === true || options.preserveTravel === true) return explicit
   const lat = Number(b.latitude ?? b.addressLat), lon = Number(b.longitude ?? b.addressLon)
-  let coordinateFloor = base
+  let coordinateFloor = 0
   if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && lat !== 0 && lon !== 0) {
-    const straight = haversineMiles(40.6169, -74.0132, lat, lon)
-    const conservativeRoadMiles = straight * 1.12
-    const limit = Math.max(1, Number(rules.travelFeeCustomQuoteMiles ?? 100) || 100)
-    if (conservativeRoadMiles > limit) throw new Error('This address needs a custom travel quote before the booking can be completed.')
-    const included = Math.max(0, Number(rules.travelFeeIncludedMiles ?? 20) || 20)
-    const rate = Math.max(0, Number(rules.travelFeePerExtraMile ?? 2) || 2)
-    coordinateFloor = base + Math.max(0, Math.ceil(conservativeRoadMiles - included)) * rate
+    const miles = haversineMiles(40.6169, -74.0132, lat, lon) * 1.12
+    const freeMiles = Math.max(0, Number(rules.travelFeeFreeMiles ?? 20) || 20)
+    const flatThrough = Math.max(freeMiles, Number(rules.travelFeeFlatThroughMiles ?? 40) || 40)
+    const flatAmount = Math.max(0, Number(rules.travelFeeFlatAmount ?? 50) || 50)
+    const rate = Math.max(0, Number(rules.travelFeePerMileAfter40 ?? 1.5) || 1.5)
+    coordinateFloor = miles <= freeMiles ? 0 : miles <= flatThrough ? flatAmount : Math.round((flatAmount + (miles - flatThrough) * rate) * 100) / 100
   }
-  // The browser quote may be higher because it uses road routing. Never allow a lower value than either quote floor.
-  return Math.min(5000, Math.max(base, explicit, coordinateFloor))
+  return Math.min(5000, Math.max(explicit, coordinateFloor))
 }
 function secureMoney(b: Row, options: Row = {}, pricing: PricingConfig = DEFAULT_PRICING) {
   const packageName = text(b.package_name || b.package || 'Classic')

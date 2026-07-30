@@ -39,9 +39,9 @@ const DEFAULT_PRICING: PricingConfig = {
     'Extra Gyoza Tray':45,'Extra Edamame Tray':35,'Noodle / Yakisoba Tray':50,
   },
   moneyRules:{
-    minimumFoodOrder:550,depositRequired:200,defaultTravelFee:50,travelFeeBase:50,
-    travelFeeIncludedMiles:20,travelFeePerExtraMile:2,njTollFee:30,
-    travelFeeCustomQuoteMiles:100,salesTaxRate:8.875,
+    minimumFoodOrder:550,depositRequired:200,defaultTravelFee:0,
+    travelFeeFreeMiles:20,travelFeeFlatThroughMiles:40,travelFeeFlatAmount:50,
+    travelFeePerMileAfter40:1.5,njTollFee:30,salesTaxRate:8.875,
   },
 }
 
@@ -74,7 +74,7 @@ function taxRate(b:Row,pricing:PricingConfig){const rules=pricing.moneyRules,sta
 function tollFee(b:Row,pricing:PricingConfig){return Math.max(0,moneyField((b as Row).nj_toll_fee,(b as Row).njTollFee,noteValue(b,'NJ Toll Fee'),noteValue(b,'New Jersey Toll Fee'))||(inferState(b)==='NJ'?Number(pricing.moneyRules.njTollFee??30):0))}
 function staffingFee(b:Row){const notes=[b.admin_notes,b.service_notes,b.customer_notes,b.special_requests].map(text).join('\n');const wait=Math.max(0,Number(notes.match(/Waitstaff requested:\s*(\d+)/i)?.[1]||0))*100;const guests=Number(b.adults||0)+Number(b.kids||0);return wait+(/Additional chef requested:\s*Yes/i.test(notes)&&guests<=30?150:0)}
 function haversineMiles(lat1:number,lon1:number,lat2:number,lon2:number){const r=(v:number)=>v*Math.PI/180,dLat=r(lat2-lat1),dLon=r(lon2-lon1),a=Math.sin(dLat/2)**2+Math.cos(r(lat1))*Math.cos(r(lat2))*Math.sin(dLon/2)**2;return 2*3958.8*Math.asin(Math.sqrt(a))}
-function secureTravel(b:Row,pricing:PricingConfig,table:string){const rules=pricing.moneyRules,base=Math.max(0,Number(rules.travelFeeBase??rules.defaultTravelFee??50)||50),quoted=Math.max(0,moneyField(b.travel_fee));if(table==='bookings')return quoted;const lat=Number(b.latitude),lon=Number(b.longitude);let floor=base;if(Number.isFinite(lat)&&Number.isFinite(lon)&&lat&&lon){const roadFloor=haversineMiles(40.6169,-74.0132,lat,lon)*1.12,limit=Number(rules.travelFeeCustomQuoteMiles??100)||100;if(roadFloor>limit)throw new Error('This address needs a custom travel quote before card payment.');floor=base+Math.max(0,Math.ceil(roadFloor-(Number(rules.travelFeeIncludedMiles??20)||20)))*(Number(rules.travelFeePerExtraMile??2)||2)}return Math.min(5000,Math.max(base,quoted,floor))}
+function secureTravel(b:Row,pricing:PricingConfig,table:string){const rules=pricing.moneyRules,quoted=Math.max(0,moneyField(b.travel_fee));if(table==='bookings')return quoted;const lat=Number(b.latitude),lon=Number(b.longitude);let floor=0;if(Number.isFinite(lat)&&Number.isFinite(lon)&&lat&&lon){const miles=haversineMiles(40.6169,-74.0132,lat,lon)*1.12,free=Math.max(0,Number(rules.travelFeeFreeMiles??20)||20),through=Math.max(free,Number(rules.travelFeeFlatThroughMiles??40)||40),flat=Math.max(0,Number(rules.travelFeeFlatAmount??50)||50),rate=Math.max(0,Number(rules.travelFeePerMileAfter40??1.5)||1.5);floor=miles<=free?0:miles<=through?flat:Math.round((flat+(miles-through)*rate)*100)/100}return Math.min(5000,Math.max(quoted,floor))}
 function securePricing(b:Row,pricing:PricingConfig,table:string,couponDiscount=0){const packageName=text(b.package_name||'Classic'),price=pricing.packages[packageName]??pricing.packages.Classic??55,adults=Math.max(0,Math.floor(Number(b.adults||0))),kids=Math.max(0,Math.floor(Number(b.kids||0))),kidPrice=packageName==='Classic'?28:Math.ceil(price/2),food=Math.max(Number(pricing.moneyRules.minimumFoodOrder??550)||550,adults*price+kids*kidPrice+addonTotal(b.add_ons,pricing)+premiumProteinCount(b.protein_selections,pricing)*pricing.proteinUpcharge),travel=secureTravel(b,pricing,table),staff=staffingFee(b),toll=tollFee(b,pricing),tax=Math.round((food+travel+staff+toll)*taxRate(b,pricing)*100)/100,manager=table==='bookings'?Math.min(food,moneyField(b.manager_discount)):0,coupon=manager>0?0:Math.min(food,Math.max(0,couponDiscount)),total=Math.max(0,food+travel+staff+toll+tax-manager-coupon),paid=moneyField(b.paid_amount,b.deposit_amount);return{food,travel,staff,toll,tax,manager,coupon,total,balance:Math.max(0,total-paid)}}
 async function validateCoupon(row:Row,rawCode:unknown,table:string,pricing:PricingConfig){
   const code=text(rawCode).toUpperCase()

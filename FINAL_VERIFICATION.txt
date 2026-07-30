@@ -1,0 +1,198 @@
+PASS: travel 0 miles = $0
+PASS: travel 20 miles = $0
+PASS: travel 20.01 miles = $50
+PASS: travel 21 miles = $50
+PASS: travel 40 miles = $50
+PASS: travel 41 miles = $51.5
+PASS: travel 60 miles = $80
+PASS: travel 100 miles = $140
+PASS: browser has final free-mile rule
+PASS: browser has final flat-through rule
+PASS: browser has final flat amount
+PASS: browser has final over-40 rate
+PASS: NJ bridge toll remains $30
+PASS: old tier ladder removed
+PASS: old $2 mileage rule removed
+PASS: old custom quote travel threshold removed
+PASS: admin exposes travelFeeFreeMiles
+PASS: admin exposes travelFeeFlatThroughMiles
+PASS: admin exposes travelFeeFlatAmount
+PASS: admin exposes travelFeePerMileAfter40
+PASS: admin exposes njTollFee
+PASS: lifecycle uses final formula
+PASS: Stripe checkout uses final formula
+PASS: NJ toll is a separate field
+PASS: manual travel save uses secure server action
+PASS: server payment update recalculates totals
+PASS: invoice contains separate NJ Toll Fee row
+
+Phoenix final travel-rule verification: 27/27 passed.
+PASS V241 frontend file exists
+PASS V2382 loads V241 patch
+PASS Index directly loads V241 patch
+PASS V241 script is cache-busted to force latest modify UI
+PASS V241 has single-run guard
+PASS V241 customer edit window is 48 hours
+PASS V241 injects Modify order button
+PASS V241 injects locked order button
+PASS V241 customer mode exists
+PASS V241 admin mode exists
+PASS V241 infers staff cards from existing admin controls
+PASS V241 enhances public lookup cards
+PASS V241 tracks public lookup orders
+PASS V241 shows admin button even when cache misses
+PASS V241 fetches full admin order before editing fallback cards
+PASS V241 requests customer verification before public edits
+PASS V241 fetches full editable order before public edit
+PASS V241 installs order-number lookup fallback before legacy form handler
+PASS V241 has direct public order-number fallback
+PASS V241 replaces Edge Function non-2xx with friendly deployment message
+PASS V241 keeps edit modal within viewport with sticky actions
+PASS V241 uses whole-window lookup scrolling instead of lower-result scrolling
+PASS V241 adds payment button to public/customer cards
+PASS V241 public payment button sets order payment context
+PASS V241 payment modal supports card/cash option handling
+PASS V241 opens payment options as top-layer dialog
+PASS V241 payment click stops legacy underlay handlers
+PASS V241 locked customer edit shows disabled Modify locked button
+PASS V241 opens order modification modal
+PASS V241 customer modify shows order summary instead of base-info reentry
+PASS V241 customer modify offers menu choice checkboxes
+PASS V241 customer modify uses quantity inputs for proteins/add-ons
+PASS V241 modify UI no longer renders protein/add-on checkboxes
+PASS V241 admin modify uses the same quantity/price editor
+PASS V241 customer modify enforces package-specific protein portions per billable guest
+PASS V241 customer modify caps total protein pool, not each protein by guest count
+PASS V241 customer modify reads existing structured order proteins/add-ons
+PASS V241 package switch can clamp Premium portions back to Classic limit
+PASS V241 customer modify has live price preview
+PASS V241 mobile lookup modal scrolls as one full card
+PASS V241 customer modify keeps lookup order fields while loading editable order
+PASS V241 customer modify parses legacy notes for proteins/add-ons safely
+PASS V241 paid-in-full modifications never create refunds
+PASS V241 added guests/items only create additional unpaid balance
+PASS V241 modification preserves paid amount and payment status
+PASS V241 customer copy blocks event-time self edits
+PASS V241 only lets admin submit date/time/address changes
+PASS V241 calls customer_modify_order
+PASS V241 calls admin_modify_order
+PASS V241 keeps customer Travel Fee hidden
+PASS V241 allows admin Travel Fee editing
+PASS V241 blocks customer save inside lock window
+PASS V241 tells customer to call support when locked
+PASS V241 saves date/time/package/guests/address
+PASS V241 recalculates final total and balance
+PASS V241 uses server-side compatibility update
+PASS V241 updates local and remote caches
+PASS V241 customer save reports notification status
+PASS Lifecycle type includes booking_modified
+PASS Lifecycle has customer edit lookup action
+PASS Lifecycle order-number lookup no longer requires verification
+PASS Lifecycle has customer modify action
+PASS Lifecycle has admin modify action
+PASS Lifecycle verifies customer phone/email
+PASS Lifecycle enforces 48-hour lock for customers
+PASS Lifecycle requires admin for admin modify
+PASS Lifecycle writes without schema migration
+PASS Lifecycle exposes paid amount to editable customer order
+PASS Lifecycle exposes structured editable protein/add-on fields
+PASS Lifecycle stores structured protein selections compatibly
+PASS Lifecycle accepts payment status and paid amount
+PASS Lifecycle appends no-refund/additional-balance note
+PASS Lifecycle dispatches booking_modified notification
+PASS Lifecycle notification copy includes order updated
+PASS Public lookup frontend no longer blocks order-number-only search
+PASS Package exposes test:v241
+PASS Package exposes SMS V243 test
+
+77/77 V241 checks passed.
+
+--- booking_request_received (268 chars) ---
+Phoenix Hibachi
+REQUEST RECEIVED
+Order: PHX-260721-RLYF
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Guests: 14
+Location: Brooklyn, NY 11221
+Travel fee: $50.00
+Estimated total: $1,224.84
+Status: Pending review - not confirmed yet.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- booking_confirmed (231 chars) ---
+Phoenix Hibachi
+BOOKING CONFIRMED
+Order: PHX-260721-RLYF
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Guests: 14
+Location: Brooklyn, NY 11221
+Balance: $1,024.84
+Your date and time are reserved.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- deposit_paid (202 chars) ---
+Phoenix Hibachi
+DEPOSIT RECEIVED
+Order: PHX-260721-RLYF
+Paid: $200.00
+Balance: $1,024.84
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Your payment has been applied.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- paid_in_full (186 chars) ---
+Phoenix Hibachi
+PAID IN FULL
+Order: PHX-260721-RLYF
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Balance: $0.00
+Thank you. Your payment is complete.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- booking_rescheduled (212 chars) ---
+Phoenix Hibachi
+SCHEDULE UPDATED
+Order: PHX-260721-RLYF
+New event: Fri, Jul 24, 2026 at 5:30 PM
+Location: Brooklyn, NY 11221
+Please review the updated date and time.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- booking_cancelled (179 chars) ---
+Phoenix Hibachi
+BOOKING CANCELLED
+Order: PHX-260721-RLYF
+Reason: Customer requested a different date.
+Contact us with any questions.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- booking_modified (260 chars) ---
+Phoenix Hibachi
+ORDER UPDATED
+Order: PHX-260721-RLYF
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Updated: Adults, children, package, protein selections
+Total: $1,224.84
+Balance: $1,024.84
+Please review your updated email.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+--- event_reminder_72h (249 chars) ---
+Phoenix Hibachi
+72-HOUR REMINDER
+Order: PHX-260721-RLYF
+Event: Fri, Jul 24, 2026 at 5:30 PM
+Guests: 14
+Location: Brooklyn, NY 11221
+Please confirm access, parking, weather backup, and final guest count.
+Questions: 516-518-3325
+Reply STOP to opt out.
+
+All SMS V243 checks passed.
