@@ -1,11 +1,11 @@
 /* Phoenix Hibachi V2.4.1 — customer/admin order modification.
-   Adds a 48-hour customer edit window and an always-available admin edit flow
+   Adds a 42-hour customer edit window and an always-available admin edit flow
    without changing Supabase schema. */
 (function phoenixOrderModificationV241(){
   if (window.__PHX_V241_ORDER_MODIFICATION__) return;
   window.__PHX_V241_ORDER_MODIFICATION__ = true;
 
-  const EDIT_WINDOW_HOURS = 48;
+  const EDIT_WINDOW_HOURS = 42;
   const PATCH_VERSION = 'V255';
   const lookupOrders = new Map();
 

@@ -19,6 +19,7 @@ const v2382 = 'src/phoenix-v2382-admin-lifecycle-bridge.js';
 const v241 = 'src/phoenix-v241-order-modification.js';
 const index = 'index.html';
 const lifecycle = 'supabase/functions/booking-lifecycle/index.ts';
+const stripeCheckout = 'supabase/functions/create-stripe-checkout-session/index.ts';
 const script = 'script.js';
 const pkg = 'package.json';
 
@@ -27,7 +28,7 @@ check('V2382 loads V241 patch', includes(v2382, 'phoenix-v241-order-modification
 check('Index directly loads V241 patch', includes(index, 'src/phoenix-v241-order-modification.js'));
 check('V241 script is cache-busted to force latest modify UI', includes(index, 'phoenix-v241-order-modification.js?v=255') && includes(v2382, 'phoenix-v241-order-modification.js?v=255'));
 check('V241 has single-run guard', includes(v241, '__PHX_V241_ORDER_MODIFICATION__'));
-check('V241 customer edit window is 48 hours', includes(v241, 'EDIT_WINDOW_HOURS = 48'));
+check('V241 customer edit window is 42 hours', includes(v241, 'EDIT_WINDOW_HOURS = 42'));
 check('V241 injects Modify order button', includes(v241, 'data-v241-edit-order'));
 check('V241 injects locked order button', includes(v241, 'data-v241-locked-order'));
 check('V241 customer mode exists', includes(v241, 'data-v241-mode="customer"'));
@@ -86,7 +87,9 @@ check('Lifecycle order-number lookup no longer requires verification', !includes
 check('Lifecycle has customer modify action', includes(lifecycle, "action === 'customer_modify_order'"));
 check('Lifecycle has admin modify action', includes(lifecycle, "action === 'admin_modify_order'"));
 check('Lifecycle verifies customer phone/email', includes(lifecycle, 'verifyCustomerForModify'));
-check('Lifecycle enforces 48-hour lock for customers', includes(lifecycle, 'customerCanModify') && includes(lifecycle, '48 * 60 * 60 * 1000'));
+check('Lifecycle enforces 42-hour lock for customers', includes(lifecycle, 'customerCanModify') && includes(lifecycle, '42 * 60 * 60 * 1000'));
+check('Lifecycle uses unified $200 deposit without 31+ override', includes(lifecycle, 'return base') && !includes(lifecycle, 'guests >= 31') && !includes(lifecycle, 'Math.max(base, 30000)'));
+check('Stripe uses unified $200 deposit without 31+ override', !includes(stripeCheckout, 'guests>=31') && !includes(stripeCheckout, 'Math.max(base,30000)'));
 check('Lifecycle requires admin for admin modify', includes(lifecycle, "if (action === 'admin_modify_order')") && includes(lifecycle, 'await requireAdmin(req, body)'));
 check('Lifecycle writes without schema migration', includes(lifecycle, 'updateBookingCompat') && includes(lifecycle, 'removeMissingColumn'));
 check('Lifecycle exposes paid amount to editable customer order', includes(lifecycle, 'paidAmount: Number(b.paid_amount || b.deposit_amount || 0)') && includes(lifecycle, 'balance_due: balanceDueDollars(b)'));

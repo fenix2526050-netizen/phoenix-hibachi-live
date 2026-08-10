@@ -168,8 +168,7 @@ async function loadPricingSettings() {
 }
 function requiredDepositCents(pricing: PricingConfig, booking: Row = {}) {
   const base = Math.max(20000, Math.round(Math.max(0, Number(pricing.moneyRules.depositRequired ?? 200) || 200) * 100))
-  const guests = Math.max(0, Number(booking.guest_count || 0), Number(booking.adults || 0) + Number(booking.kids || 0))
-  return guests >= 31 ? Math.max(base, 30000) : base
+  return base
 }
 
 function inferState(b: Row) {
@@ -493,7 +492,7 @@ function eventStartMs(b: Row) {
 function customerCanModify(b: Row) {
   const start = eventStartMs(b)
   if (!start) return true
-  return (start - Date.now()) > 48 * 60 * 60 * 1000
+  return (start - Date.now()) > 42 * 60 * 60 * 1000
 }
 function verifyCustomerForModify(b: Row, body: Row) {
   const verify = text(body.verificationContact || body.customerEmail || body.email || body.customerPhone || body.phone)
@@ -1595,7 +1594,7 @@ Deno.serve(async req => {
     }
     if (action === 'customer_modify_order') {
       if (!verifyCustomerForModify(booking, body)) return json(req, { ok:false, error:'Phone or email verification is required to modify this order.' }, 403)
-      if (!customerCanModify(booking)) return json(req, { ok:false, locked:true, error:'This order is within 48 hours of the event and is locked. Please call Phoenix Hibachi support to ask whether a change is still possible.' }, 423)
+      if (!customerCanModify(booking)) return json(req, { ok:false, locked:true, error:'This order is within 42 hours of the event and is locked. Please call Phoenix Hibachi support to ask whether a change is still possible.' }, 423)
       const built = modificationPatch(body, booking, 'customer', pricing)
       const candidate = { ...booking, ...built.patch }
       const repriced = await repriceExistingCoupon(booking, candidate, pricing, { preserveTravel:true })
