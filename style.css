@@ -4975,3 +4975,13 @@ body.light-theme .phx-payment-method-badge{color:#5d4935;border-color:rgba(75,43
 .phx-stripe-sandbox-banner b{color:#ffc34f;white-space:nowrap}
 .phx-stripe-sandbox-banner span{color:#f3dec0;text-align:right}
 @media(max-width:600px){.phx-stripe-sandbox-banner{align-items:flex-start;flex-direction:column}.phx-stripe-sandbox-banner span{text-align:left}}
+
+/* Phoenix real-media batch: performance videos + mobile declutter */
+.media-card video{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#070504}
+.addon-grid article .outline-btn{margin-top:10px}
+@media(max-width:820px){
+  .phx-card-qr{display:none!important}
+  .theme-switcher{display:none!important}
+  .ai-assistant{display:none!important}
+  .floating-book{right:14px!important;bottom:18px!important}
+}
