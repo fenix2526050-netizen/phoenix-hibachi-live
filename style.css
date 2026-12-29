@@ -4992,3 +4992,25 @@ body.light-theme .phx-payment-method-badge{color:#5d4935;border-color:rgba(75,43
 .recipe-meta{font-weight:800;color:var(--gold2);letter-spacing:.02em;margin:0 0 8px;}
 #recipesGrid .v140-rich-output ul,#recipesGrid .v140-rich-output ol{margin:6px 0 12px;padding-left:20px;line-height:1.6;}
 @media (max-width:900px){#recipesGrid{grid-template-columns:1fr;}}
+
+/* Stories intro video + Recipes full tutorial embed */
+.stories-intro-video{margin:24px 0 0;border:1px solid rgba(243,190,76,.26);border-radius:26px;overflow:hidden;background:#070504;box-shadow:0 18px 40px rgba(0,0,0,.20)}
+.stories-intro-video video{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#070504}
+.stories-intro-video figcaption{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;padding:16px 20px;background:rgba(18,11,7,.78);color:var(--muted);line-height:1.55}
+.stories-intro-video figcaption strong{color:var(--text);font-size:1.15rem}
+.tutorial-embed-card{margin-top:22px;border:1px solid rgba(243,190,76,.26);border-radius:26px;background:rgba(18,11,7,.78);overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.20);display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr)}
+.tutorial-embed-copy{padding:22px}
+.tutorial-embed-copy small{display:block;color:var(--gold2);font-weight:900;letter-spacing:.09em;text-transform:uppercase;margin-bottom:8px}
+.tutorial-embed-copy h3{margin:0 0 8px;font-size:1.5rem}
+.tutorial-embed-copy p{color:var(--muted);line-height:1.55}
+.tutorial-credit{font-size:.88rem;opacity:.85}
+.tutorial-embed-frame{position:relative;aspect-ratio:16/9;background:#000;min-height:100%}
+.tutorial-embed-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+body.light-theme .stories-intro-video figcaption,body.light-theme .tutorial-embed-card{background:#fffaf0;color:#2a160b;border-color:#efd3a0}
+body.light-theme .stories-intro-video figcaption strong{color:#2a160b}
+body.light-theme .tutorial-embed-copy p{color:#5f4b37}
+@media (max-width:900px){
+  .tutorial-embed-card{grid-template-columns:1fr}
+  .tutorial-embed-frame{min-height:0}
+  .stories-intro-video figcaption{flex-direction:column;gap:2px}
+}
