@@ -4985,3 +4985,10 @@ body.light-theme .phx-payment-method-badge{color:#5d4935;border-color:rgba(75,43
   .ai-assistant{display:none!important}
   .floating-book{right:14px!important;bottom:18px!important}
 }
+
+/* Recipes cards: uniform image ratio, meta tags, 2-col desktop / 1-col mobile */
+#recipesGrid{grid-template-columns:repeat(2,minmax(0,1fr));}
+#recipesGrid .v140-content-card img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;}
+.recipe-meta{font-weight:800;color:var(--gold2);letter-spacing:.02em;margin:0 0 8px;}
+#recipesGrid .v140-rich-output ul,#recipesGrid .v140-rich-output ol{margin:6px 0 12px;padding-left:20px;line-height:1.6;}
+@media (max-width:900px){#recipesGrid{grid-template-columns:1fr;}}
