@@ -1244,9 +1244,10 @@ async function setChefApplicationApprovalStatus(appId, action) {
 
 
 const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-let mainMonth = new Date(2026, 6, 1); // July 2026
-let miniMonth = new Date(2026, 6, 1);
-let selectedDateState = new Date(2026, 6, 11);
+const calendarToday = new Date();
+let mainMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
+let miniMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
+let selectedDateState = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), calendarToday.getDate());
 let selectedStatusState = 'limited';
 let selectedTimeState = '4:00 PM';
 
