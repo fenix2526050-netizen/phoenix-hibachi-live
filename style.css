@@ -4986,12 +4986,16 @@ body.light-theme .phx-payment-method-badge{color:#5d4935;border-color:rgba(75,43
   .floating-book{right:14px!important;bottom:18px!important}
 }
 
-/* Recipes cards: uniform image ratio, meta tags, 2-col desktop / 1-col mobile */
-#recipesGrid{grid-template-columns:repeat(2,minmax(0,1fr));}
-#recipesGrid .v140-content-card img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;}
+/* Recipes grouped by theme: Sauces / Grill Guide / Full Tutorial */
+.recipe-group{margin-top:34px}
+.recipe-group-title{margin:0 0 6px;font-size:1.6rem}
+.recipe-group-note{margin:0 0 18px;color:var(--muted);line-height:1.55;max-width:720px}
+.recipe-group-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+.recipe-group-grid .v140-content-card img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;}
 .recipe-meta{font-weight:800;color:var(--gold2);letter-spacing:.02em;margin:0 0 8px;}
-#recipesGrid .v140-rich-output ul,#recipesGrid .v140-rich-output ol{margin:6px 0 12px;padding-left:20px;line-height:1.6;}
-@media (max-width:900px){#recipesGrid{grid-template-columns:1fr;}}
+.recipe-group-grid .v140-rich-output ul,.recipe-group-grid .v140-rich-output ol{margin:6px 0 12px;padding-left:20px;line-height:1.6;}
+body.light-theme .recipe-group-note{color:#5f4b37}
+@media (max-width:900px){.recipe-group-grid{grid-template-columns:1fr;}.recipe-group{margin-top:26px}}
 
 /* Stories intro video + Recipes full tutorial embed */
 .stories-intro-video{margin:24px 0 0;border:1px solid rgba(243,190,76,.26);border-radius:26px;overflow:hidden;background:#070504;box-shadow:0 18px 40px rgba(0,0,0,.20)}
