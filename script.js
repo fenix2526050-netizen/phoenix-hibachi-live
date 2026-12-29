@@ -1247,7 +1247,8 @@ const monthNames = ['January','February','March','April','May','June','July','Au
 const calendarToday = new Date();
 let mainMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
 let miniMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
-let selectedDateState = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), calendarToday.getDate());
+const BOOKING_OPENING_DATE = new Date(2027, 3, 1);
+let selectedDateState = new Date(Math.max(calendarToday.getTime(), BOOKING_OPENING_DATE.getTime()));
 let selectedStatusState = 'limited';
 let selectedTimeState = '4:00 PM';
 
@@ -1300,10 +1301,14 @@ function getNextSelectableDate(fromDate = new Date(), maxLookAheadDays = 180) {
   }
   return d;
 }
+function isBeforeBookingOpening(date) {
+  return startOfLocalDay(new Date(date)).getTime() < BOOKING_OPENING_DATE.getTime();
+}
 function isSelectableCalendarDate(date, status = getStatus(date)) {
-  return !isPastDate(date) && !['full', 'off', 'past'].includes(status);
+  return !isPastDate(date) && !isBeforeBookingOpening(date) && !['full', 'off', 'past'].includes(status);
 }
 function getStatus(date) {
+  if (isBeforeBookingOpening(date)) return 'off';
   if (isPastDate(date)) return 'past';
   if (isDatePaused(date)) return 'full';
   const day = date.getDay();
@@ -1351,7 +1356,7 @@ function buildMonthDays(monthDate) {
 }
 function chooseDate(date, status = getStatus(date), openModal = false) {
   if (!isSelectableCalendarDate(date, status)) {
-    if (status === 'past') return;
+    return;
   }
   selectedDateState = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   selectedStatusState = getStatus(selectedDateState);
@@ -1780,7 +1785,8 @@ function validateProteinSelections() {
 }
 function bookingReadinessIssues() {
   const issues = [];
-  if (isPastDate(selectedDateState)) issues.push('Choose today or a future event date');
+  if (isBeforeBookingOpening(selectedDateState)) issues.push('Choose a date from April 1, 2027 (grand opening)');
+  else if (isPastDate(selectedDateState)) issues.push('Choose a future event date');
   if (!isAcceptingOrders()) issues.push('Selected date is full / not accepting new booking requests');
   if (physicalGuestCount(bookingState) < 1) issues.push('Add at least one guest');
   // Guests may choose the real headcount. The $550 minimum is applied to total
@@ -3259,9 +3265,10 @@ async function prepareBookingPaymentAccessToken(order) {
 }
 
 function phoenixDepositRequiredForGuests(value) {
-  const guests = Math.max(10, Math.ceil(Number(value || 0)));
+  const guests = Math.ceil(Number(value || 0));
   if (guests >= 31) return 300;
-  return 200;
+  if (guests >= 21) return 200;
+  return 100;
 }
 window.phoenixDepositRequiredForGuests = phoenixDepositRequiredForGuests;
 
@@ -9683,7 +9690,7 @@ setTimeout(() => {
     }
     const status = panel.querySelector(`[data-v107-payment-status]`)?.value || 'unpaid';
     const method = panel.querySelector(`[data-v107-payment-method]`)?.value || '';
-    const requiredDeposit = Math.max(200, Number(order.depositRequired || 0));
+    const requiredDeposit = Number(order.depositRequired || 0) > 0 ? Number(order.depositRequired) : (typeof phoenixDepositRequiredForGuests === 'function' ? phoenixDepositRequiredForGuests(order.totalGuests || (Number(order.adults||0)+Number(order.kids||0))) : 100);
     const received = quickDeposit ? requiredDeposit : Math.max(0, numberV107(panel.querySelector(`[data-v107-payment-received]`)?.value, 0));
     const discount = Math.max(0, numberV107(panel.querySelector(`[data-v107-discount]`)?.value, 0));
     const travelFee = Math.max(0, numberV107(panel.querySelector(`[data-v107-travel-fee]`)?.value, Number(order.travelFee || 0)));
@@ -13972,17 +13979,16 @@ setTimeout(() => {
   function openTerms(){
     if (!termsModal) return;
     if (termsScroll) termsScroll.scrollTop = 0;
-    if (termsAgreeBtn) termsAgreeBtn.disabled = true;
-    if (help) help.textContent = 'Scroll to the bottom to unlock agreement.';
+    if (termsAgreeBtn) termsAgreeBtn.disabled = false;
+    if (help) help.textContent = 'You can agree here, or close and check the agreement box in the booking form.';
     if (modalMarketingCheckbox && marketingCheckbox) modalMarketingCheckbox.checked = Boolean(marketingCheckbox.checked);
     try { termsModal.showModal(); } catch { termsModal.setAttribute('open',''); }
     setTimeout(() => termsScroll?.focus?.(), 60);
   }
   function updateTermsUnlock(){
     if (!termsScroll || !termsAgreeBtn) return;
-    const atBottom = termsScroll.scrollTop + termsScroll.clientHeight >= termsScroll.scrollHeight - 12;
-    termsAgreeBtn.disabled = !atBottom;
-    if (help) help.textContent = atBottom ? 'Review complete. Click agree to continue.' : 'Scroll to the bottom to unlock agreement.';
+    termsAgreeBtn.disabled = false;
+    if (help) help.textContent = 'You can agree here, or close and check the agreement box in the booking form.';
   }
   termsScroll?.addEventListener('scroll', updateTermsUnlock);
   document.addEventListener('click', function(event){
@@ -13991,10 +13997,12 @@ setTimeout(() => {
       openTerms();
       return;
     }
-    if (event.target === policyCheckbox && !termsReviewed) {
-      event.preventDefault();
-      policyCheckbox.checked = false;
-      openTerms();
+    if (event.target === policyCheckbox && policyCheckbox.checked) {
+      termsReviewed = true;
+      if (mediaCheckbox && !mediaCheckbox.checked) {
+        mediaCheckbox.checked = true;
+        mediaCheckbox.dispatchEvent(new Event('change', {bubbles:true}));
+      }
     }
   }, true);
   termsCloseBtn?.addEventListener('click', () => {
@@ -14833,4 +14841,259 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
     a.href = 'mailto:booking@phoenix-hibachi.com';
   });
   document.querySelectorAll('#contactEmailText').forEach(el => { el.textContent = 'booking@phoenix-hibachi.com'; });
+})();
+
+
+/* ======================================================================
+   V236 — 3-step booking wizard (Phoenix approved 2026-12-29)
+   Step 1 package+guests+date/time · Step 2 proteins+add-ons ·
+   Step 3 contact+submit. Reuses existing fields/IDs/pricing/save flow.
+   ====================================================================== */
+(function initBookingWizardV236(){
+  if (window.__PHX_V236_WIZARD__) return;
+  window.__PHX_V236_WIZARD__ = true;
+  const form = document.getElementById('bookingPopupForm');
+  const modal = document.getElementById('bookingModal');
+  if (!form || !modal) return;
+  const sections = [...form.querySelectorAll('[data-wizard-step]')];
+  const backBtn = document.getElementById('bookingWizardBackBtn');
+  const nextBtn = document.getElementById('bookingWizardNextBtn');
+  const submitBtn = document.getElementById('sendBookingRequestBtn');
+  const message = document.getElementById('bookingWizardMessage');
+  const breakdown = document.getElementById('bookingPriceBreakdown');
+  let step = 1;
+  let proteinManual = false;
+
+  function showMessage(text, focusEl){
+    if (!message) return;
+    message.textContent = text || '';
+    message.hidden = !text;
+    if (text) {
+      message.scrollIntoView({behavior:'smooth', block:'center'});
+      if (focusEl) setTimeout(() => focusEl.focus({preventScroll:true}), 250);
+    }
+  }
+  function renderStep(){
+    sections.forEach(sec => { sec.hidden = Number(sec.dataset.wizardStep) !== step; });
+    document.querySelectorAll('[data-wizard-dot]').forEach(dot => {
+      const n = Number(dot.dataset.wizardDot);
+      dot.classList.toggle('active', n === step);
+      dot.classList.toggle('done', n < step);
+    });
+    if (backBtn) backBtn.hidden = step === 1;
+    if (nextBtn) nextBtn.hidden = step === 3;
+    if (submitBtn) submitBtn.hidden = step !== 3;
+    showMessage('');
+    refreshBreakdown();
+    try { updateBookingReadyState(); } catch {}
+  }
+  function goStep(next){
+    step = Math.min(3, Math.max(1, next));
+    renderStep();
+    form.scrollTop = 0;
+  }
+
+  function recommendedMix(){
+    const required = requiredProteinPortions();
+    const names = bookingState.package === 'Signature'
+      ? ['Steak','Shrimp','Chicken','Salmon']
+      : ['Chicken','Steak','Shrimp'];
+    const mix = {};
+    for (let i = 0; i < required; i += 1) {
+      const name = names[i % names.length];
+      mix[name] = (mix[name] || 0) + 1;
+    }
+    return mix;
+  }
+  function applyRecommendedMix(){
+    const mix = recommendedMix();
+    proteinChoiceGrid?.querySelectorAll('.protein-row').forEach(row => {
+      setProteinRowValue(row, mix[row.dataset.protein] || 0);
+    });
+    proteinManual = false;
+    updateProteinState();
+    refreshBreakdown();
+  }
+  document.getElementById('proteinRecommendedBtn')?.addEventListener('click', applyRecommendedMix);
+  proteinChoiceGrid?.addEventListener('click', event => {
+    if (event.target?.closest?.('[data-protein-action]')) proteinManual = true;
+  }, true);
+  proteinChoiceGrid?.addEventListener('input', () => { proteinManual = true; }, true);
+
+  function maybeAutoAllocate(){
+    const required = requiredProteinPortions();
+    const used = proteinTotal(readProteinSelectionsFromDom());
+    if (!proteinManual || used !== required) applyRecommendedMix();
+    else refreshBreakdown();
+  }
+
+  function depositForGuests(){
+    try { return phoenixDepositRequiredForGuests(physicalGuestCount(bookingState)); }
+    catch { return 100; }
+  }
+  function refreshBreakdown(){
+    if (!breakdown) return;
+    let estimate;
+    try {
+      updateAddonsState();
+      estimate = calculateOrderMoney({
+        package: bookingState.package,
+        adults: bookingState.adults,
+        kids: bookingState.kids,
+        totalGuests: physicalGuestCount(bookingState),
+        billableGuests: billableGuestCount(bookingState),
+        addons: bookingState.addons,
+        proteinSelections: bookingState.proteins,
+        proteinUpcharge: bookingState.proteinUpcharge,
+        city: document.getElementById('eventCityInput')?.value || '',
+        state: document.getElementById('eventStateInput')?.value || '',
+        zip: document.getElementById('eventZipInput')?.value || '',
+        address: document.getElementById('eventAddressInput')?.value || '',
+        travelFee: Number(document.getElementById('travelFeeInput')?.value || 0),
+        additionalChefRequested: Boolean(document.getElementById('additionalChefRequested')?.checked),
+        waitstaffCount: document.getElementById('waitstaffRequested')?.checked ? Math.max(1, Number(document.getElementById('waitstaffCount')?.value || 1)) : 0,
+        depositRequired: depositForGuests(),
+        depositPaid: 0
+      });
+    } catch { return; }
+    const rows = [
+      [`${estimate.packageName} package (${estimate.adults} adults · ${estimate.kids} kids)`, estimate.packageSubtotal],
+      ['Premium protein upgrade', estimate.proteinUpcharge],
+      ['Add-ons', estimate.addonsTotal],
+      ['$550 minimum adjustment', estimate.minimumOrderAdjustment],
+      ['Travel fee (estimate)', estimate.travelFee],
+      ['Staffing', estimate.staffingFee],
+      [`Tax (${estimate.taxLabel})`, estimate.salesTax]
+    ].filter(([,v]) => Number(v) > 0);
+    breakdown.innerHTML =
+      rows.map(([label,v]) => `<div><span>${label}</span><b>${money(v)}</b></div>`).join('') +
+      `<div class="breakdown-total"><span>Estimated total</span><b>${money(estimate.guestTotalBeforeDeposit)}</b></div>` +
+      `<div><span>Deposit after manager approval (${physicalGuestCount(bookingState)} guests)</span><b>${money(depositForGuests())}</b></div>` +
+      `<small>Final total confirmed by manager after address, route and availability review. Balance due when the chef arrives.</small>`;
+  }
+
+  function validateStep(){
+    if (step === 1) {
+      if (physicalGuestCount(bookingState) < 1) {
+        showMessage('Please add at least 1 guest.', document.getElementById('adultsValue'));
+        return false;
+      }
+      if (isBeforeBookingOpening(selectedDateState)) {
+        showMessage('Grand opening is April 2027. Please choose a date from April 1, 2027.');
+        return false;
+      }
+      if (!isSelectableCalendarDate(selectedDateState) || !isAcceptingOrders()) {
+        showMessage('That date is not available. Please choose another date from April 2027.');
+        return false;
+      }
+      return true;
+    }
+    if (step === 2) {
+      const required = requiredProteinPortions();
+      const used = proteinTotal(readProteinSelectionsFromDom());
+      if (used !== required) {
+        showMessage(`Please choose exactly ${required} protein portions (currently ${used}), or tap "Use recommended mix".`);
+        return false;
+      }
+      return true;
+    }
+    const name = form.querySelector('[name="name"]');
+    const phone = form.querySelector('[name="phone"]');
+    const email = form.querySelector('[name="email"]');
+    const address = form.querySelector('[name="address"]');
+    if (!name?.value.trim()) { showMessage('Please enter your name.', name); return false; }
+    if (String(phone?.value || '').replace(/\D/g,'').length < 7) { showMessage('Please enter a real cell phone number so we can text you updates.', phone); return false; }
+    if (email?.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { showMessage('That email looks incomplete — fix it or leave email blank.', email); return false; }
+    if (!address?.value.trim()) { showMessage('Please enter the event address.', address); return false; }
+    if (!document.getElementById('bookingPolicyAgree')?.checked) { showMessage('Please check the agreement box to send your request.', document.getElementById('bookingPolicyAgree')); return false; }
+    return true;
+  }
+
+  nextBtn?.addEventListener('click', () => {
+    if (step === 1) maybeAutoAllocate();
+    if (!validateStep()) return;
+    goStep(step + 1);
+  });
+  backBtn?.addEventListener('click', () => goStep(step - 1));
+  form.addEventListener('submit', event => {
+    if (step !== 3) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (validateStep()) goStep(step + 1);
+      return;
+    }
+    if (!validateStep()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+
+  // Homepage add-on buttons preselect that add-on, quantity 1.
+  document.addEventListener('click', event => {
+    const btn = event.target?.closest?.('[data-open-booking][data-addon]');
+    if (!btn) return;
+    const card = document.querySelector(`.addon-qty-card[data-addon-card="${CSS.escape(btn.dataset.addon)}"]`);
+    const qty = card?.querySelector('.addon-qty-input');
+    if (qty && Number(qty.value || 0) < 1) qty.value = '1';
+    setTimeout(() => { try { updateAddonsState(); updateSummary(); refreshBreakdown(); } catch {} }, 60);
+  }, true);
+
+  // Quick Quote carries date/guests/add-ons/contact into full booking.
+  document.getElementById('quoteStartBookingBtn')?.addEventListener('click', () => {
+    const quoteForm = document.getElementById('quickQuoteForm');
+    if (!quoteForm) return;
+    const fd = new FormData(quoteForm);
+    setTimeout(() => {
+      const adults = Math.max(0, Math.floor(Number(fd.get('quoteAdults') || 0)));
+      const kids = Math.max(0, Math.floor(Number(fd.get('quoteKids') || 0)));
+      if (adultsInput) adultsInput.value = String(adults || 10);
+      if (kidsInput) kidsInput.value = String(kids);
+      const quoteDate = String(fd.get('quoteDate') || '');
+      if (quoteDate) {
+        const parsed = new Date(`${quoteDate}T12:00:00`);
+        if (!Number.isNaN(parsed.getTime()) && !isBeforeBookingOpening(parsed) && isSelectableCalendarDate(parsed)) {
+          chooseDate(parsed, getStatus(parsed));
+        }
+      }
+      const quoteTime = String(fd.get('quoteTime') || '').trim();
+      if (quoteTime && /\d/.test(quoteTime)) { try { syncTimeControlsFromString(quoteTime); } catch {} }
+      quoteForm.querySelectorAll('input[name="quoteAddon"]:checked').forEach(input => {
+        const card = document.querySelector(`.addon-qty-card[data-addon-card="${CSS.escape(input.value)}"]`);
+        const qty = card?.querySelector('.addon-qty-input');
+        if (qty && Number(qty.value || 0) < 1) qty.value = '1';
+      });
+      const nameInput = form.querySelector('[name="name"]');
+      if (nameInput && !nameInput.value && fd.get('quoteName')) nameInput.value = String(fd.get('quoteName'));
+      const zipInput = document.getElementById('eventZipInput');
+      const location = String(fd.get('quoteLocation') || '').trim();
+      if (zipInput && !zipInput.value && /^\d{5}$/.test(location)) zipInput.value = location;
+      const notes = form.querySelector('[name="specialNotes"]');
+      if (notes && !notes.value && fd.get('quoteNotes')) notes.value = String(fd.get('quoteNotes'));
+      updateGuestCount();
+      maybeAutoAllocate();
+      try { updateAddonsState(); updateSummary(); } catch {}
+      goStep(1);
+    }, 80);
+  }, true);
+
+  // Keep breakdown + auto-allocation in sync with edits.
+  form.addEventListener('input', () => setTimeout(refreshBreakdown, 30));
+  form.addEventListener('change', event => {
+    setTimeout(() => {
+      if (event.target?.matches?.('.package-choice input')) maybeAutoAllocate();
+      refreshBreakdown();
+    }, 30);
+  });
+  form.addEventListener('click', event => {
+    if (event.target?.closest?.('[data-count-action], .mini-day, [data-addon-action]')) {
+      setTimeout(() => { maybeAutoAllocate(); refreshBreakdown(); }, 40);
+    }
+  });
+
+  // Reset to step 1 whenever the booking dialog opens.
+  new MutationObserver(() => { if (modal.open) { maybeAutoAllocate(); goStep(1); } })
+    .observe(modal, {attributes:true, attributeFilter:['open']});
+
+  applyRecommendedMix();
+  renderStep();
 })();

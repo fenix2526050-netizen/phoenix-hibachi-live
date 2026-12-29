@@ -5018,3 +5018,37 @@ body.light-theme .tutorial-embed-copy p{color:#5f4b37}
   .tutorial-embed-frame{min-height:0}
   .stories-intro-video figcaption{flex-direction:column;gap:2px}
 }
+
+
+/* V236 — 3-step booking wizard */
+.booking-wizard-progress{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.booking-wizard-progress span{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:8px 12px;color:var(--muted);font-size:.8rem;font-weight:850}
+.booking-wizard-progress b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.08);color:var(--muted);flex:0 0 auto}
+.booking-wizard-progress span.active{border-color:rgba(227,167,45,.65);color:var(--gold2);background:rgba(227,167,45,.1)}
+.booking-wizard-progress span.active b{background:var(--gold);color:#180e02}
+.booking-wizard-progress span.done{color:var(--gold2)}
+.booking-wizard-progress span.done b{background:rgba(227,167,45,.35);color:#fff}
+.booking-wizard-message{margin:0;border:1px solid rgba(239,96,79,.55);background:rgba(239,96,79,.12);color:#ffe7e2;border-radius:14px;padding:11px 14px;font-weight:800;line-height:1.4}
+.booking-wizard-message[hidden]{display:none!important}
+.booking-wizard-steps{display:flex;flex-direction:column;gap:16px}
+.booking-wizard-steps .booking-step[hidden]{display:none!important}
+.wizard-opening-note{font-size:.78rem;color:var(--muted);font-family:inherit;font-weight:700}
+.booking-price-breakdown{display:grid;gap:3px;margin-top:8px;font-size:.82rem;color:var(--muted);min-width:min(420px,100%)}
+.booking-price-breakdown div{display:flex;justify-content:space-between;gap:18px}
+.booking-price-breakdown b{color:var(--gold2);white-space:nowrap}
+.booking-price-breakdown .breakdown-total{border-top:1px solid rgba(255,215,121,.25);padding-top:5px;margin-top:3px;font-size:.95rem}
+.booking-price-breakdown small{color:var(--soft);line-height:1.35}
+.booking-wizard-nav{display:flex;gap:10px;align-items:center;flex:0 0 auto}
+.booking-wizard-nav [hidden]{display:none!important}
+body.light-theme .booking-wizard-progress span{background:#fffaf0;border-color:#efd3a0;color:#5f4b37}
+body.light-theme .booking-wizard-progress span.active{color:#8a5a00;background:#fff3d6}
+body.light-theme .booking-wizard-message{background:#fff0ec;color:#7a1d10}
+body.light-theme .booking-price-breakdown{color:#5f4b37}
+@media (max-width:640px){
+  .booking-wizard-progress{grid-template-columns:1fr;gap:6px}
+  .booking-wizard-progress span{padding:7px 11px}
+  .booking-summary{position:sticky!important;bottom:0;z-index:5}
+  .booking-wizard-nav{display:grid;grid-template-columns:auto 1fr;width:100%}
+  .booking-wizard-nav .gold-btn{width:100%}
+  .booking-price-breakdown{min-width:0}
+}
