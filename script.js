@@ -1247,8 +1247,7 @@ const monthNames = ['January','February','March','April','May','June','July','Au
 const calendarToday = new Date();
 let mainMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
 let miniMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
-const BOOKING_OPENING_DATE = new Date(2027, 3, 1);
-let selectedDateState = new Date(Math.max(calendarToday.getTime(), BOOKING_OPENING_DATE.getTime()));
+let selectedDateState = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), calendarToday.getDate());
 let selectedStatusState = 'limited';
 let selectedTimeState = '4:00 PM';
 
@@ -1301,14 +1300,32 @@ function getNextSelectableDate(fromDate = new Date(), maxLookAheadDays = 180) {
   }
   return d;
 }
-function isBeforeBookingOpening(date) {
-  return startOfLocalDay(new Date(date)).getTime() < BOOKING_OPENING_DATE.getTime();
+function isWinterDate(date = selectedDateState) {
+  const d = new Date(date);
+  return [10, 11, 0, 1, 2].includes(d.getMonth());
+}
+function updateWinterIndoorConfirmation() {
+  const wrap = document.getElementById('winterIndoorConfirmWrap');
+  const checkbox = document.getElementById('winterIndoorConfirm');
+  const winter = isWinterDate(selectedDateState);
+  if (wrap) wrap.hidden = !winter;
+  if (checkbox) {
+    checkbox.required = winter;
+    if (!winter) checkbox.checked = false;
+  }
+  return winter;
+}
+function initQuickQuoteDateMin() {
+  const quoteDate = document.querySelector('input[name="quoteDate"]');
+  if (!quoteDate) return;
+  const today = startOfLocalDay(new Date());
+  const pad = value => String(value).padStart(2, '0');
+  quoteDate.min = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
 }
 function isSelectableCalendarDate(date, status = getStatus(date)) {
-  return !isPastDate(date) && !isBeforeBookingOpening(date) && !['full', 'off', 'past'].includes(status);
+  return !isPastDate(date) && !['full', 'off', 'past'].includes(status);
 }
 function getStatus(date) {
-  if (isBeforeBookingOpening(date)) return 'off';
   if (isPastDate(date)) return 'past';
   if (isDatePaused(date)) return 'full';
   const day = date.getDay();
@@ -1366,6 +1383,7 @@ function chooseDate(date, status = getStatus(date), openModal = false) {
   renderMainCalendar();
   renderMiniCalendar();
   renderBookingAcceptanceState();
+  updateWinterIndoorConfirmation();
   updateBookingReadyState();
   updateSummary();
   if (openModal && isSelectableCalendarDate(selectedDateState, selectedStatusState)) openBookingModal({prefix:'Selected date'});
@@ -1785,8 +1803,8 @@ function validateProteinSelections() {
 }
 function bookingReadinessIssues() {
   const issues = [];
-  if (isBeforeBookingOpening(selectedDateState)) issues.push('Choose a date from April 1, 2027 (grand opening)');
-  else if (isPastDate(selectedDateState)) issues.push('Choose a future event date');
+  if (isPastDate(selectedDateState)) issues.push('Choose a future event date');
+  if (isWinterDate(selectedDateState) && !document.getElementById('winterIndoorConfirm')?.checked) issues.push('Confirm winter indoor-only requirements');
   if (!isAcceptingOrders()) issues.push('Selected date is full / not accepting new booking requests');
   if (physicalGuestCount(bookingState) < 1) issues.push('Add at least one guest');
   // Guests may choose the real headcount. The $550 minimum is applied to total
@@ -1923,6 +1941,7 @@ document.querySelectorAll('.counter-card[data-counter]').forEach(card => {
   input?.addEventListener('blur', updateGuestCount);
 });
 bookingPolicyAgree?.addEventListener('change', updateBookingReadyState);
+document.getElementById('winterIndoorConfirm')?.addEventListener('change', updateBookingReadyState);
 bookingMediaAcknowledge?.addEventListener('change', updateBookingReadyState);
 bookingMarketingConsent?.addEventListener('change', updateBookingReadyState);
 
@@ -3300,6 +3319,7 @@ function buildOrderFromForm(form) {
     smsOptInAt: data.smsOptIn === 'Yes' ? new Date().toISOString() : '',
     smsOptInSource: data.smsOptIn === 'Yes' ? 'website_booking_form' : '',
     smsOptInTextVersion: data.smsOptIn === 'Yes' ? '2026-07-v1' : '',
+    winterIndoorConfirmation: data.winterIndoorConfirmation === 'Yes',
     allergies, allergyNotes: data.allergyNotes || '', rainPlan: data.rainPlan || '', arrivalFlex: data.arrivalFlex || 'Event time follows the confirmed schedule. Chef may arrive early for setup; changes to start time must be discussed directly with the chef.', guestDelay: data.guestDelay || 'If the host or guests are delayed, the host may discuss timing with the chef; the chef may begin setup, prep, or service according to the confirmed schedule because another event may follow.', parking: data.parking || '', specialNotes: [
       data.specialNotes || '',
       data.additionalChefRequested === 'Yes' ? 'Additional chef requested: Yes. Fee is $150 for parties of 30 guests or fewer if approved; manager-assigned additional chef staffing is included for parties over 30.' : '',
@@ -3308,7 +3328,8 @@ function buildOrderFromForm(form) {
       `Deposit required for this party: $${requiredDeposit}. Balance due when the chef arrives, before setup or cooking.`,
       data.mediaAcknowledge === 'Yes' ? 'Event media acknowledgement: Yes.' : '',
       data.marketingConsent === 'Yes' ? 'Public marketing media consent: Yes.' : 'Public marketing media consent: No.',
-      data.smsOptIn === 'Yes' ? 'Transactional SMS consent: Yes (website booking form, 2026-07-v1).' : 'Transactional SMS consent: No.'
+      data.smsOptIn === 'Yes' ? 'Transactional SMS consent: Yes (website booking form, 2026-07-v1).' : 'Transactional SMS consent: No.',
+      data.winterIndoorConfirmation === 'Yes' ? 'Winter indoor-only confirmation: Yes — customer confirmed indoor space, event held indoors, flame protected from wind, adequate ventilation, smoke alarm will not be triggered, and venue permits indoor open-flame cooking.' : ''
     ].filter(Boolean).join('\n'),
     proteinSelections: (() => { try { return JSON.parse(data.proteinSelections || '{}'); } catch { return bookingState.proteins || {}; } })(),
     proteinSummary: data.proteinSummary || proteinSummary(bookingState.proteins || {}),
@@ -5230,8 +5251,9 @@ renderReviewHighlights();
 // V67: initialize booking calendar on today or the next available future date.
 selectedDateState = getNextSelectableDate(new Date());
 selectedStatusState = getStatus(selectedDateState);
-mainMonth = new Date(selectedDateState.getFullYear(), selectedDateState.getMonth(), 1);
-miniMonth = new Date(selectedDateState.getFullYear(), selectedDateState.getMonth(), 1);
+mainMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
+miniMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
+initQuickQuoteDateMin();
 
 renderMainCalendar();
 chooseDate(selectedDateState, selectedStatusState);
@@ -14978,12 +15000,8 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
         showMessage('Please add at least 1 guest.', document.getElementById('adultsValue'));
         return false;
       }
-      if (isBeforeBookingOpening(selectedDateState)) {
-        showMessage('Grand opening is April 2027. Please choose a date from April 1, 2027.');
-        return false;
-      }
       if (!isSelectableCalendarDate(selectedDateState) || !isAcceptingOrders()) {
-        showMessage('That date is not available. Please choose another date from April 2027.');
+        showMessage('That date is not available. Please choose another date.');
         return false;
       }
       return true;
@@ -15005,6 +15023,7 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
     if (String(phone?.value || '').replace(/\D/g,'').length < 7) { showMessage('Please enter a real cell phone number so we can text you updates.', phone); return false; }
     if (email?.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { showMessage('That email looks incomplete — fix it or leave email blank.', email); return false; }
     if (!address?.value.trim()) { showMessage('Please enter the event address.', address); return false; }
+    if (isWinterDate(selectedDateState) && !document.getElementById('winterIndoorConfirm')?.checked) { showMessage('Winter events (November–March) are indoor only. Please confirm the winter indoor-only requirements.', document.getElementById('winterIndoorConfirm')); return false; }
     if (!document.getElementById('bookingPolicyAgree')?.checked) { showMessage('Please check the agreement box to send your request.', document.getElementById('bookingPolicyAgree')); return false; }
     return true;
   }
@@ -15051,7 +15070,7 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
       const quoteDate = String(fd.get('quoteDate') || '');
       if (quoteDate) {
         const parsed = new Date(`${quoteDate}T12:00:00`);
-        if (!Number.isNaN(parsed.getTime()) && !isBeforeBookingOpening(parsed) && isSelectableCalendarDate(parsed)) {
+        if (!Number.isNaN(parsed.getTime()) && isSelectableCalendarDate(parsed)) {
           chooseDate(parsed, getStatus(parsed));
         }
       }

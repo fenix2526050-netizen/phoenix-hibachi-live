@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Phoenix Hibachi | Private Backyard Hibachi Catering in NY, NJ, CT & PA</title>
-  <meta name="description" content="Phoenix Hibachi brings a private hibachi chef, live fire show and fresh grilled food to homes and venues across NY, NJ, CT and PA. Now reserving April 2027 and peak-season dates." />
+  <meta name="description" content="Phoenix Hibachi brings a private hibachi chef, live fire show and fresh grilled food to homes and venues across NY, NJ, CT and PA. Now booking current dates. Winter events November through March are indoor only." />
   <link rel="canonical" href="https://phoenix-hibachi.com/" />
   <meta name="robots" content="index,follow" />
   <meta property="og:title" content="Phoenix Hibachi | Private Backyard Hibachi Catering" />
-  <meta property="og:description" content="Private backyard hibachi catering with live fire, fresh food and an interactive chef show. Now reserving April 2027 and peak-season dates." />
+  <meta property="og:description" content="Private backyard hibachi catering with live fire, fresh food and an interactive chef show. Now booking current dates. Winter events November through March are indoor only." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://phoenix-hibachi.com/" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -114,7 +114,7 @@
           <p class="eyebrow"><span>◆</span> Private Hibachi Chefs · NY · NJ · CT · PA</p>
           <h1>We Bring the Fire.<br><span>You Make the Memories.</span></h1>
           <p class="hero-lead">Luxury backyard hibachi catering with fresh food, live fire, and an unforgettable private-chef experience at your home or event venue.</p>
-          <p class="hero-lead"><strong>Grand opening April 2027 — now reserving spring and peak-season dates.</strong></p>
+          <p class="hero-lead"><strong>Now booking current dates. Winter events (November–March) are indoor only — outdoor winter events are not accepted.</strong></p>
           <div class="hero-actions">
             <button class="gold-btn" data-open-booking>Book Your Event</button>
             <a href="#packages" class="outline-btn">View Packages</a>
@@ -157,6 +157,7 @@
         <div class="section-head calendar-head reveal clean-calendar-head">
           <div>
             <h2>Click a date and time <span>to make your reservation.</span></h2>
+            <p class="helper-line"><strong>Winter (November–March): indoor events only.</strong> Outdoor winter events are not accepted. Winter bookings must confirm indoor space, wind-protected flame, adequate ventilation, that the smoke alarm will not be triggered, and that the venue permits indoor open-flame cooking.</p>
           </div>
         </div>
 
@@ -298,7 +299,7 @@
         <div class="split-head reveal"><div><p class="eyebrow">Phoenix Stories</p><h2>Behind the fire.</h2></div><p>From morning prep to the first flame in your backyard — how a Phoenix Hibachi party comes together.</p></div>
         <figure class="stories-intro-video reveal">
           <video src="assets/stories-steak-shrimp-real.mp4" poster="assets/stories-steak-shrimp-poster.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Phoenix Hibachi backyard steak and shrimp introduction"></video>
-          <figcaption><strong>This is Phoenix Hibachi.</strong><span>Steak, shrimp, garlic butter and fried rice — cooked live in your backyard. Grand opening April 2027.</span></figcaption>
+          <figcaption><strong>This is Phoenix Hibachi.</strong><span>Steak, shrimp, garlic butter and fried rice — cooked live at your home or venue. Winter (November–March) events are indoor only.</span></figcaption>
         </figure>
         <div class="content-card-grid" id="storiesGrid"></div>
       </div>
@@ -449,10 +450,10 @@
       <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
       <p class="eyebrow">Text / Quote</p>
       <h2>Get a fast estimate by text.</h2>
-      <p class="modal-help">This is not the full booking form. It builds a quick price message so the customer can text Phoenix Hibachi and ask for the final total.</p>
+      <p class="modal-help">This is not the full booking form. It builds a quick price message so the customer can text Phoenix Hibachi and ask for the final total. Winter dates (November–March) are indoor only; outdoor winter events are not accepted.</p>
       <div class="quote-builder-grid">
         <label>Name<input name="quoteName" placeholder="Your name"></label>
-        <label>Event date<input name="quoteDate" type="date" min="2027-04-01"></label>
+        <label>Event date<input name="quoteDate" type="date"></label>
         <label>ZIP / City<input name="quoteLocation" placeholder="11220, Staten Island, Long Island..."></label>
         <label>Package<select name="quotePackage" id="quotePackageSelect"><option>Classic</option><option>Premium</option><option>Signature</option></select></label>
         <label>Adults<input name="quoteAdults" type="number" min="0" value="10" inputmode="numeric"></label>
@@ -623,7 +624,7 @@
         </section>
 
         <section class="booking-step" data-wizard-step="1" style="order:3">
-          <h3>Event date <small class="wizard-opening-note">Grand opening April 2027 — dates before April 1, 2027 are not bookable.</small></h3>
+          <h3>Event date <small class="wizard-opening-note">Winter (November–March) events are indoor only — outdoor winter events are not accepted.</small></h3>
           <div class="mini-calendar-card">
             <div class="cal-top mini-top">
               <button type="button" id="miniPrevMonth" aria-label="Previous month">‹</button>
@@ -719,6 +720,11 @@
               <small>Deposit by party size: $100 up to 20 guests · $200 for 21–30 guests · $300 for 31+ guests, due after manager approval. View the full terms any time.</small>
             </div>
             <button type="button" class="outline-btn mini-policy-btn" data-open-booking-terms>View full terms</button>
+            <div id="winterIndoorConfirmWrap" hidden>
+              <strong>Winter indoor-only confirmation (November–March)</strong>
+              <small>Outdoor winter events are not accepted.</small>
+              <label class="terms-agree-line"><input id="winterIndoorConfirm" name="winterIndoorConfirmation" type="checkbox" value="Yes"> I confirm we have indoor space and the event will be held indoors, the flame will be protected from wind, ventilation is adequate, the smoke alarm will not be triggered, and the venue permits indoor open-flame cooking.</label>
+            </div>
             <label class="terms-agree-line"><input id="bookingPolicyAgree" type="checkbox" required> I agree to the Phoenix Hibachi booking terms, waiver, media and cancellation policy.</label>
             <label class="terms-agree-line phx-sms-consent-line"><input id="bookingSmsOptIn" name="smsOptIn" type="checkbox" value="Yes"> <span>I agree to receive transactional text messages from Phoenix Hibachi about this booking, payment, scheduling, chef arrival, and event updates. Message and data rates may apply. Reply STOP to opt out. Consent is not a condition of booking. See the <a href="sms-terms.html" target="_blank" rel="noopener">SMS Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
             <input id="bookingMediaAcknowledge" name="mediaAcknowledge" type="checkbox" value="Yes" hidden>
