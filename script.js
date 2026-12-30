@@ -14867,9 +14867,10 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
 
 
 /* ======================================================================
-   V236 — 3-step booking wizard (Phoenix approved 2026-12-29)
+   V237 — step + cart booking (Phoenix approved 2026-12-29)
    Step 1 package+guests+date/time · Step 2 proteins+add-ons ·
-   Step 3 contact+submit. Reuses existing fields/IDs/pricing/save flow.
+   Step 3 review+add to cart · Cart drawer · Step 4 checkout contact+submit.
+   Reuses existing fields/IDs/pricing/save flow; winter indoor rule preserved.
    ====================================================================== */
 (function initBookingWizardV236(){
   if (window.__PHX_V236_WIZARD__) return;
@@ -14903,14 +14904,15 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
       dot.classList.toggle('done', n < step);
     });
     if (backBtn) backBtn.hidden = step === 1;
-    if (nextBtn) nextBtn.hidden = step === 3;
-    if (submitBtn) submitBtn.hidden = step !== 3;
+    if (nextBtn) { nextBtn.hidden = step >= 3; nextBtn.textContent = step === 2 ? 'Next — Review' : 'Next'; }
+    if (submitBtn) submitBtn.hidden = step !== 4;
+    renderCartReview();
     showMessage('');
     refreshBreakdown();
     try { updateBookingReadyState(); } catch {}
   }
   function goStep(next){
-    step = Math.min(3, Math.max(1, next));
+    step = Math.min(4, Math.max(1, next));
     renderStep();
     form.scrollTop = 0;
   }
@@ -15015,6 +15017,19 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
       }
       return true;
     }
+    if (step === 3) {
+      if (!isSelectableCalendarDate(selectedDateState) || !isAcceptingOrders()) {
+        showMessage('That date is not available. Please go back and choose another date.');
+        return false;
+      }
+      const required3 = requiredProteinPortions();
+      const used3 = proteinTotal(readProteinSelectionsFromDom());
+      if (used3 !== required3) {
+        showMessage(`Please go back and choose exactly ${required3} protein portions (currently ${used3}).`);
+        return false;
+      }
+      return true;
+    }
     const name = form.querySelector('[name="name"]');
     const phone = form.querySelector('[name="phone"]');
     const email = form.querySelector('[name="email"]');
@@ -15035,9 +15050,10 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
   });
   backBtn?.addEventListener('click', () => goStep(step - 1));
   form.addEventListener('submit', event => {
-    if (step !== 3) {
+    if (step !== 4) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (step === 3) { if (validateStep()) addToCart(true); return; }
       if (validateStep()) goStep(step + 1);
       return;
     }
@@ -15110,8 +15126,153 @@ window.PHX_BUILD_VERSION = 'V229_STRIPE_SANDBOX_GATED';
   });
 
   // Reset to step 1 whenever the booking dialog opens.
-  new MutationObserver(() => { if (modal.open) { maybeAutoAllocate(); goStep(1); } })
+  new MutationObserver(() => { if (modal.open && !window.__PHX_OPEN_CHECKOUT__) { maybeAutoAllocate(); goStep(1); } })
     .observe(modal, {attributes:true, attributeFilter:['open']});
+
+  /* V237 cart drawer */
+  const cartModal = document.getElementById('cartModal');
+  let cartAdded = false;
+  try { cartAdded = JSON.parse(localStorage.getItem('phxCartV237') || '{}').added === true; } catch {}
+  function cartEstimate(){
+    try {
+      updateAddonsState();
+      return calculateOrderMoney({
+        package: bookingState.package, adults: bookingState.adults, kids: bookingState.kids,
+        totalGuests: physicalGuestCount(bookingState), billableGuests: billableGuestCount(bookingState),
+        addons: bookingState.addons, proteinSelections: bookingState.proteins,
+        proteinUpcharge: bookingState.proteinUpcharge,
+        city: document.getElementById('eventCityInput')?.value || '',
+        state: document.getElementById('eventStateInput')?.value || '',
+        zip: document.getElementById('eventZipInput')?.value || '',
+        address: document.getElementById('eventAddressInput')?.value || '',
+        travelFee: Number(document.getElementById('travelFeeInput')?.value || 0),
+        additionalChefRequested: Boolean(document.getElementById('additionalChefRequested')?.checked),
+        waitstaffCount: document.getElementById('waitstaffRequested')?.checked ? Math.max(1, Number(document.getElementById('waitstaffCount')?.value || 1)) : 0,
+        depositRequired: depositForGuests(), depositPaid: 0
+      });
+    } catch { return null; }
+  }
+  function addonQty(name){
+    const card = document.querySelector(`.addon-qty-card[data-addon-card="${CSS.escape(name)}"]`);
+    return Math.max(0, Number(card?.querySelector('.addon-qty-input')?.value || 0));
+  }
+  function setAddonQty(name, qty){
+    const card = document.querySelector(`.addon-qty-card[data-addon-card="${CSS.escape(name)}"]`);
+    const input = card?.querySelector('.addon-qty-input');
+    if (!input) return;
+    input.value = String(Math.min(20, Math.max(0, qty)));
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+    try { updateAddonsState(); updateSummary(); } catch {}
+    refreshBreakdown(); renderCart(); renderCartReview();
+  }
+  function setGuests(kind, delta){
+    const input = kind === 'adults' ? adultsInput : kidsInput;
+    if (!input) return;
+    const max = kind === 'adults' ? 60 : 40;
+    input.value = String(Math.min(max, Math.max(0, Number(input.value || 0) + delta)));
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+    try { updateGuestCount(); } catch {}
+    maybeAutoAllocate(); refreshBreakdown(); renderCart(); renderCartReview();
+  }
+  function cartCount(){
+    if (!cartAdded) return 0;
+    let n = 1;
+    document.querySelectorAll('.addon-qty-card').forEach(card => { n += Math.max(0, Number(card.querySelector('.addon-qty-input')?.value || 0)); });
+    return n;
+  }
+  function updateCartBadge(){
+    document.querySelectorAll('[data-cart-count]').forEach(el => { el.textContent = String(cartCount()); });
+  }
+  function saveCart(){
+    try { localStorage.setItem('phxCartV237', JSON.stringify({added: cartAdded, package: bookingState.package, adults: bookingState.adults, kids: bookingState.kids})); } catch {}
+    updateCartBadge();
+  }
+  function selectionLines(){
+    const est = cartEstimate();
+    const dateText = selectedDateState ? formatDate(selectedDateState) : 'Date not selected';
+    const timeText = document.getElementById('selectedTimeInput')?.value || '4:00 PM';
+    const proteins = Object.entries(readProteinSelectionsFromDom() || {}).filter(([,v]) => Number(v) > 0).map(([k,v]) => `${k} × ${v}`).join(', ') || 'Recommended mix';
+    const addons = [...document.querySelectorAll('.addon-qty-card')].map(card => ({name: card.dataset.addonCard, qty: addonQty(card.dataset.addonCard), price: Number(card.querySelector('input[name="addons"]')?.dataset.unitPrice || 0)})).filter(a => a.qty > 0);
+    return {est, dateText, timeText, proteins, addons};
+  }
+  function renderCartReview(){
+    const box = document.getElementById('cartReviewSummary');
+    updateCartBadge();
+    if (!box) return;
+    const {est, dateText, timeText, proteins, addons} = selectionLines();
+    box.innerHTML =
+      `<div><span>Package</span><b>${bookingState.package} · ${bookingState.adults} adults · ${bookingState.kids} kids</b></div>` +
+      `<div><span>Date & time</span><b>${dateText} · ${timeText}</b></div>` +
+      `<div><span>Proteins</span><b>${proteins}</b></div>` +
+      (addons.length ? addons.map(a => `<div><span>${a.name} × ${a.qty}</span><b>${money(a.price * a.qty)}</b></div>`).join('') : `<div><span>Add-ons</span><b>None</b></div>`) +
+      (est ? `<div class="breakdown-total"><span>Estimated total</span><b>${money(est.guestTotalBeforeDeposit)}</b></div><div><span>Deposit due at checkout</span><b>${money(depositForGuests())}</b></div>` : '') +
+      `<small>$550 minimum food order applies${est && Number(est.minimumOrderAdjustment) > 0 ? ` — includes ${money(est.minimumOrderAdjustment)} minimum adjustment` : ' — minimum met'}.</small>`;
+  }
+  function renderCart(){
+    const items = document.getElementById('cartItems');
+    const totals = document.getElementById('cartTotals');
+    updateCartBadge();
+    if (!items || !totals) return;
+    if (!cartAdded) {
+      items.innerHTML = '<div class="cart-empty">Your cart is empty. Choose a package, date and food, then tap Add to Cart.</div>';
+      totals.innerHTML = '';
+      return;
+    }
+    const {est, dateText, timeText, proteins, addons} = selectionLines();
+    items.innerHTML =
+      `<div class="cart-item"><div><b>${bookingState.package} hibachi event</b><small>${dateText} · ${timeText}<br>${proteins}</small></div>` +
+      `<div class="cart-qty"><span>Adults</span><button type="button" data-cart-guest="adults:-1">−</button><b>${bookingState.adults}</b><button type="button" data-cart-guest="adults:1">+</button></div>` +
+      `<div class="cart-qty"><span>Kids</span><button type="button" data-cart-guest="kids:-1">−</button><b>${bookingState.kids}</b><button type="button" data-cart-guest="kids:1">+</button></div>` +
+      `<button type="button" class="cart-remove" data-cart-remove-event>Remove event</button></div>` +
+      addons.map(a => `<div class="cart-item"><div><b>${a.name}</b><small>${money(a.price)} each</small></div><div class="cart-qty"><button type="button" data-cart-addon="${a.name}:-1">−</button><b>${a.qty}</b><button type="button" data-cart-addon="${a.name}:1">+</button></div><b>${money(a.price * a.qty)}</b><button type="button" class="cart-remove" data-cart-remove-addon="${a.name}">Remove</button></div>`).join('');
+    totals.innerHTML = est ?
+      `<div><span>Package & food</span><b>${money(est.packageSubtotal)}</b></div>` +
+      (Number(est.addonsTotal) > 0 ? `<div><span>Add-ons</span><b>${money(est.addonsTotal)}</b></div>` : '') +
+      (Number(est.minimumOrderAdjustment) > 0 ? `<div><span>$550 minimum adjustment</span><b>${money(est.minimumOrderAdjustment)}</b></div>` : `<div><span>$550 minimum</span><b>Met</b></div>`) +
+      `<div class="breakdown-total"><span>Estimated total</span><b>${money(est.guestTotalBeforeDeposit)}</b></div>` +
+      `<div><span>Deposit due at checkout (${physicalGuestCount(bookingState)} guests)</span><b>${money(depositForGuests())}</b></div>` +
+      `<small>Travel fee and tax finalize after the exact address is entered at checkout. Balance due when the chef arrives.</small>` : '';
+  }
+  function openCart(){
+    renderCart();
+    if (cartModal && !cartModal.open) { try { cartModal.showModal(); } catch { cartModal.setAttribute('open',''); } }
+  }
+  function closeCart(){ if (cartModal?.open) cartModal.close(); }
+  function addToCart(openAfter){
+    cartAdded = true; saveCart(); renderCart(); renderCartReview();
+    if (openAfter) { if (modal.open) modal.close(); setTimeout(openCart, 60); }
+  }
+  window.phxAddToCartV237 = addToCart;
+  window.phxOpenCartV237 = openCart;
+  document.getElementById('addToCartBtn')?.addEventListener('click', () => { if (validateStep()) addToCart(true); });
+  document.addEventListener('click', event => {
+    const opener = event.target?.closest?.('[data-open-cart]');
+    if (opener) { event.preventDefault(); if (modal.open) modal.close(); setTimeout(openCart, 60); return; }
+    const guestBtn = event.target?.closest?.('[data-cart-guest]');
+    if (guestBtn) { const [kind, d] = guestBtn.dataset.cartGuest.split(':'); setGuests(kind, Number(d)); return; }
+    const addonBtn = event.target?.closest?.('[data-cart-addon]');
+    if (addonBtn) { const raw = addonBtn.dataset.cartAddon; const i = raw.lastIndexOf(':'); const name = raw.slice(0, i); setAddonQty(name, addonQty(name) + Number(raw.slice(i + 1))); return; }
+    const removeAddon = event.target?.closest?.('[data-cart-remove-addon]');
+    if (removeAddon) { setAddonQty(removeAddon.dataset.cartRemoveAddon, 0); return; }
+    if (event.target?.closest?.('[data-cart-remove-event]')) { cartAdded = false; saveCart(); renderCart(); renderCartReview(); }
+  });
+  document.getElementById('cartCloseBtn')?.addEventListener('click', closeCart);
+  document.getElementById('cartContinueBtn')?.addEventListener('click', () => { closeCart(); setTimeout(() => { try { openBookingModal({package: bookingState.package}); } catch { modal.showModal?.(); } }, 60); });
+  document.getElementById('cartCheckoutBtn')?.addEventListener('click', () => {
+    if (!cartAdded) { closeCart(); setTimeout(() => { try { openBookingModal({package: bookingState.package}); } catch { modal.showModal?.(); } }, 60); return; }
+    closeCart();
+    window.__PHX_OPEN_CHECKOUT__ = true;
+    setTimeout(() => {
+      try { if (!modal.open) modal.showModal(); } catch {}
+      goStep(4);
+      setTimeout(() => { window.__PHX_OPEN_CHECKOUT__ = false; }, 300);
+    }, 60);
+  });
+  form.addEventListener('input', () => setTimeout(() => { renderCartReview(); if (cartModal?.open) renderCart(); }, 60));
+  updateCartBadge(); renderCartReview();
+
 
   applyRecommendedMix();
   renderStep();

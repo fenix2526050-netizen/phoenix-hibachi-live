@@ -5052,3 +5052,22 @@ body.light-theme .booking-price-breakdown{color:#5f4b37}
   .booking-wizard-nav .gold-btn{width:100%}
   .booking-price-breakdown{min-width:0}
 }
+
+/* V237 cart */
+.booking-wizard-progress{grid-template-columns:repeat(4,1fr)}
+.cart-count{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--gold);color:#180e02;font-weight:900}
+.cart-review-summary,.cart-totals{display:grid;gap:6px;border:1px solid rgba(255,215,121,.22);border-radius:16px;padding:14px;background:rgba(0,0,0,.18)}
+.cart-review-summary div,.cart-totals div{display:flex;justify-content:space-between;gap:18px}
+.cart-review-summary small,.cart-totals small{color:var(--soft);line-height:1.4}
+.cart-review-actions,.cart-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.cart-modal{width:min(680px,calc(100vw - 24px))}
+.cart-items{display:grid;gap:12px;margin-top:14px}
+.cart-item{display:grid;gap:10px;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px;background:rgba(0,0,0,.18)}
+.cart-item small{display:block;color:var(--muted);line-height:1.45;margin-top:4px}
+.cart-qty{display:flex;align-items:center;gap:10px}
+.cart-qty button{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,215,121,.35);background:rgba(255,255,255,.06);color:var(--text);font-size:1.1rem;font-weight:900}
+.cart-remove{justify-self:start;background:none;border:0;color:#ff9a8a;font-weight:850;padding:0}
+.cart-empty{border:1px dashed rgba(255,215,121,.35);border-radius:16px;padding:18px;color:var(--muted);line-height:1.5}
+.cart-totals{margin-top:14px}
+body.light-theme .cart-review-summary,body.light-theme .cart-totals,body.light-theme .cart-item{background:#fffaf0;border-color:#efd3a0}
+@media (max-width:640px){.booking-wizard-progress{grid-template-columns:1fr 1fr}.cart-review-actions .gold-btn,.cart-review-actions .outline-btn,.cart-actions .gold-btn,.cart-actions .outline-btn{flex:1}}
